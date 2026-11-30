@@ -3434,7 +3434,7 @@ body:not(.sidebar-collapsed) .ribbon-low-stock-slot {
 .board-header .low-stock-banner--board {
   flex: 1 1 auto;
   min-width: 0;
-  max-width: min(560px, 100%);
+  max-width: none;
   margin: 0;
 }
 
@@ -5764,11 +5764,10 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 
 .ticket-filter-primary {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px 12px;
-  row-gap: 10px;
+  gap: 10px;
   width: 100%;
   min-width: 0;
 }
@@ -5782,32 +5781,25 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   flex: 0 1 auto;
 }
 
+/* Search stays leftmost and stretches into leftover middle space (no empty void). */
 .filter-toolbar-group--search {
-  flex: 0 1 260px;
+  flex: 1 1 220px;
   min-width: 180px;
-  max-width: 320px;
-  order: 0;
+  max-width: none;
 }
 
 .filter-toolbar-group--primary {
   flex: 0 1 auto;
-  order: 1;
-}
-
-.filter-toolbar-spacer {
-  flex: 1 1 24px;
-  min-width: 12px;
-  order: 2;
 }
 
 .filter-toolbar-group--end {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin-left: 0;
   flex: 0 0 auto;
-  order: 3;
+  padding-left: 4px;
 }
 
 .ticket-filters-control {
@@ -6227,19 +6219,22 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 }
 
 @media (max-width: 1200px) {
-  .filter-toolbar-group--search {
-    flex: 0 1 220px;
-    min-width: 160px;
-    max-width: 280px;
+  .ticket-filters--modern .filter-pill--sort select {
+    max-width: min(180px, 32vw);
   }
 
-  .ticket-filters--modern .filter-pill--sort select {
-    max-width: min(200px, 36vw);
+  .filter-saved-views select {
+    min-width: 120px;
+    max-width: 150px;
   }
 }
 
 @media (max-width: 900px) {
-  .ticket-filter-primary,
+  .ticket-filter-primary {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
   .filters-popover {
     gap: 10px;
   }
@@ -6251,15 +6246,12 @@ tbody tr.milestone-today:not(.status-blocked):hover {
     width: 100%;
     max-width: none;
     flex-wrap: wrap;
-    order: initial;
-  }
-
-  .filter-toolbar-spacer {
-    display: none;
   }
 
   .filter-toolbar-group--end {
     justify-content: flex-start;
+    padding-left: 0;
+    gap: 10px;
   }
 
   .filter-create-btn {
