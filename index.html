@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=253">
+    <link rel="stylesheet" href="./styles.css?v=254">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
@@ -480,6 +480,14 @@
 
               <div class="ticket-filters ticket-filters--modern" aria-label="Ticket filters">
                 <div class="ticket-filter-primary">
+                  <div class="filter-toolbar-group filter-toolbar-group--search">
+                    <label class="filter-search-modern filter-search">
+                      <span class="filter-search-glyph" aria-hidden="true"></span>
+                      <span class="filter-search-sr">Search</span>
+                      <input id="ticketSearchFilter" type="search" placeholder="Search ticket here">
+                    </label>
+                  </div>
+
                   <div class="filter-toolbar-group filter-toolbar-group--primary">
                     <div class="filter-pill filter-field" data-filter-pill="status">
                       <span class="filter-pill-label">Status:</span>
@@ -510,15 +518,7 @@
                     <button class="filter-reset-link" id="clearTicketFilters" type="button">Reset</button>
                   </div>
 
-                  <span class="filter-divider" aria-hidden="true"></span>
-
-                  <div class="filter-toolbar-group filter-toolbar-group--search">
-                    <label class="filter-search-modern filter-search">
-                      <span class="filter-search-glyph" aria-hidden="true"></span>
-                      <span class="filter-search-sr">Search</span>
-                      <input id="ticketSearchFilter" type="search" placeholder="Search ticket here">
-                    </label>
-                  </div>
+                  <span class="filter-toolbar-spacer" aria-hidden="true"></span>
 
                   <div class="filter-toolbar-group filter-toolbar-group--end">
                     <div class="filter-saved-views" aria-label="Saved filter views">

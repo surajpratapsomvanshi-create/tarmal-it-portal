@@ -5782,14 +5782,22 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   flex: 0 1 auto;
 }
 
-.filter-toolbar-group--primary {
-  flex: 0 1 auto;
+.filter-toolbar-group--search {
+  flex: 0 1 260px;
+  min-width: 180px;
+  max-width: 320px;
+  order: 0;
 }
 
-.filter-toolbar-group--search {
-  flex: 1 1 220px;
-  min-width: 180px;
-  max-width: none;
+.filter-toolbar-group--primary {
+  flex: 0 1 auto;
+  order: 1;
+}
+
+.filter-toolbar-spacer {
+  flex: 1 1 24px;
+  min-width: 12px;
+  order: 2;
 }
 
 .filter-toolbar-group--end {
@@ -5799,6 +5807,7 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   gap: 10px;
   margin-left: 0;
   flex: 0 0 auto;
+  order: 3;
 }
 
 .ticket-filters-control {
@@ -6219,8 +6228,9 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 
 @media (max-width: 1200px) {
   .filter-toolbar-group--search {
-    flex: 1 1 160px;
-    min-width: 140px;
+    flex: 0 1 220px;
+    min-width: 160px;
+    max-width: 280px;
   }
 
   .ticket-filters--modern .filter-pill--sort select {
@@ -6239,7 +6249,13 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   .filter-toolbar-group--end {
     flex: 1 1 100%;
     width: 100%;
+    max-width: none;
     flex-wrap: wrap;
+    order: initial;
+  }
+
+  .filter-toolbar-spacer {
+    display: none;
   }
 
   .filter-toolbar-group--end {
