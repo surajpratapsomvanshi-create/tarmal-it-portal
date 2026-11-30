@@ -5201,9 +5201,27 @@ function setTicketAdvancedFiltersOpen(open) {
 
 function initTicketFilterChrome() {
   const toggle = document.querySelector("#toggleTicketAdvancedFilters");
-  toggle?.addEventListener("click", () => {
-    const panel = document.querySelector("#ticketAdvancedFilters");
+  const panel = document.querySelector("#ticketAdvancedFilters");
+  const control = toggle?.closest(".ticket-filters-control");
+
+  toggle?.addEventListener("click", (event) => {
+    event.stopPropagation();
     setTicketAdvancedFiltersOpen(Boolean(panel?.hidden));
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!panel || panel.hidden) return;
+    if (control?.contains(event.target)) return;
+    // Keep open while interacting with nested multi-select portals if any.
+    if (event.target?.closest?.(".multi-select-panel")) return;
+    setTicketAdvancedFiltersOpen(false);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && panel && !panel.hidden) {
+      setTicketAdvancedFiltersOpen(false);
+      toggle?.focus();
+    }
   });
 
   ticketSearchFilter?.addEventListener("input", () => syncTicketFilterPillStates());

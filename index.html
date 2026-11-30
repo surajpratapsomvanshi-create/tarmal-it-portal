@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=248">
+    <link rel="stylesheet" href="./styles.css?v=249">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=267" defer></script>
+    <script src="./app.js?v=268" defer></script>
     <script src="./assets.js?v=46" defer></script>
     <script src="./documents.js?v=13" defer></script>
     <script src="./procurement.js?v=7" defer></script>
@@ -480,10 +480,29 @@
 
               <div class="ticket-filters ticket-filters--modern" aria-label="Ticket filters">
                 <div class="ticket-filter-primary">
-                  <button class="filter-add-btn" id="toggleTicketAdvancedFilters" type="button" aria-expanded="false" aria-controls="ticketAdvancedFilters">
-                    <span class="filter-add-glyph" aria-hidden="true"></span>
-                    More filters
-                  </button>
+                  <div class="ticket-filters-control">
+                    <button class="filters-trigger-btn" id="toggleTicketAdvancedFilters" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="ticketAdvancedFilters">
+                      <span class="filters-trigger-icon" aria-hidden="true"></span>
+                      <span class="filters-trigger-label">Filters</span>
+                    </button>
+                    <div class="ticket-filter-advanced filters-popover" id="ticketAdvancedFilters" role="dialog" aria-label="Advanced filters" hidden>
+                      <div class="filter-pill filter-field" data-filter-pill="original-owner">
+                        <span class="filter-pill-label">Original Owner:</span>
+                        <div class="multi-select" data-default-label="All">
+                          <button class="multi-select-trigger" id="ticketBhanuFilterTrigger" type="button" aria-expanded="false">All</button>
+                          <div class="multi-select-panel" id="ticketBhanuFilterPanel" hidden></div>
+                        </div>
+                      </div>
+                      <div class="filter-pill filter-field" data-filter-pill="raised-by">
+                        <span class="filter-pill-label">Raised By:</span>
+                        <div class="multi-select" data-default-label="All">
+                          <button class="multi-select-trigger" id="ticketRaisedByFilterTrigger" type="button" aria-expanded="false">All</button>
+                          <div class="multi-select-panel" id="ticketRaisedByFilterPanel" hidden></div>
+                        </div>
+                      </div>
+                      <button class="secondary-button filter-clear my-focus-mode-button" id="myFocusModeButton" type="button" aria-pressed="false" title="Show only My Focus tickets (also reopens the My Focus note)">⭐ My Focus (0)</button>
+                    </div>
+                  </div>
 
                   <div class="filter-pill filter-field" data-filter-pill="status">
                     <span class="filter-pill-label">Status:</span>
@@ -551,24 +570,6 @@
                   </div>
 
                   <button class="primary-button filter-create-btn" id="openTicketCreateButton" type="button" data-requires="createTicket">+ Create Ticket</button>
-                </div>
-
-                <div class="ticket-filter-advanced" id="ticketAdvancedFilters" hidden>
-                  <div class="filter-pill filter-field" data-filter-pill="original-owner">
-                    <span class="filter-pill-label">Original Owner:</span>
-                    <div class="multi-select" data-default-label="All">
-                      <button class="multi-select-trigger" id="ticketBhanuFilterTrigger" type="button" aria-expanded="false">All</button>
-                      <div class="multi-select-panel" id="ticketBhanuFilterPanel" hidden></div>
-                    </div>
-                  </div>
-                  <div class="filter-pill filter-field" data-filter-pill="raised-by">
-                    <span class="filter-pill-label">Raised By:</span>
-                    <div class="multi-select" data-default-label="All">
-                      <button class="multi-select-trigger" id="ticketRaisedByFilterTrigger" type="button" aria-expanded="false">All</button>
-                      <div class="multi-select-panel" id="ticketRaisedByFilterPanel" hidden></div>
-                    </div>
-                  </div>
-                  <button class="secondary-button filter-clear my-focus-mode-button" id="myFocusModeButton" type="button" aria-pressed="false" title="Show only My Focus tickets (also reopens the My Focus note)">⭐ My Focus (0)</button>
                 </div>
               </div>
               <p class="filter-summary" id="ticketFilterSummary"></p>

@@ -5752,8 +5752,7 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   overflow: visible;
 }
 
-.ticket-filter-primary,
-.ticket-filter-advanced {
+.ticket-filter-primary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -5761,16 +5760,14 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   min-width: 0;
 }
 
-.ticket-filter-advanced {
-  padding-top: 8px;
-  border-top: 1px dashed var(--line);
+.ticket-filters-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
 }
 
-.ticket-filter-advanced[hidden] {
-  display: none !important;
-}
-
-.filter-add-btn {
+.filters-trigger-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5778,69 +5775,96 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   box-sizing: border-box;
   min-height: 36px;
   height: 36px;
-  padding: 0 14px 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #3f3f46;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
   line-height: 1;
   white-space: nowrap;
-  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.03);
+  box-shadow: none;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: color 0.15s ease, background 0.15s ease;
 }
 
-.filter-add-btn:hover,
-.filter-add-btn:focus-visible {
-  background: #f5f9fc;
-  border-color: rgba(0, 143, 211, 0.45);
-  color: var(--blue);
+.filters-trigger-btn:hover,
+.filters-trigger-btn:focus-visible {
+  background: transparent;
+  color: #27272a;
   outline: none;
-  box-shadow: 0 1px 2px rgba(0, 143, 211, 0.08);
 }
 
-.filter-add-btn.is-open {
-  background: var(--blue-soft);
-  border-color: rgba(0, 143, 211, 0.65);
-  color: var(--blue);
-  box-shadow: inset 0 0 0 1px rgba(0, 143, 211, 0.12);
+.filters-trigger-btn.is-open,
+.filters-trigger-btn.is-open:hover,
+.filters-trigger-btn.is-open:focus-visible {
+  background: transparent;
+  color: #18181b;
 }
 
-.filter-add-btn.is-open:hover,
-.filter-add-btn.is-open:focus-visible {
-  background: #d9eef9;
-  border-color: rgba(0, 143, 211, 0.8);
+.filters-trigger-label {
+  font: inherit;
+  color: inherit;
 }
 
-.filter-add-glyph {
+.filters-trigger-icon {
   position: relative;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 14px;
   flex: 0 0 auto;
+  background:
+    radial-gradient(circle at 70% 3.75px, currentColor 0 2.25px, transparent 2.35px),
+    radial-gradient(circle at 30% 10.25px, currentColor 0 2.25px, transparent 2.35px);
 }
 
-.filter-add-glyph::before,
-.filter-add-glyph::after {
+.filters-trigger-icon::before,
+.filters-trigger-icon::after {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
-  height: 2px;
+  height: 1.5px;
   border-radius: 999px;
   background: currentColor;
 }
 
-.filter-add-glyph::before {
+.filters-trigger-icon::before {
   top: 3px;
-  box-shadow: 4px 0 0 1.5px currentColor;
 }
 
-.filter-add-glyph::after {
+.filters-trigger-icon::after {
   bottom: 3px;
-  box-shadow: -4px 0 0 1.5px currentColor;
+}
+
+.ticket-filter-advanced,
+.filters-popover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.filters-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  min-width: min(360px, calc(100vw - 32px));
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.ticket-filter-advanced[hidden],
+.filters-popover[hidden] {
+  display: none !important;
 }
 
 .filter-pill {
@@ -6058,7 +6082,7 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 
 @media (max-width: 900px) {
   .ticket-filter-primary,
-  .ticket-filter-advanced {
+  .filters-popover {
     gap: 8px;
   }
 
