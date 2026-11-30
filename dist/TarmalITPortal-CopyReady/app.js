@@ -5168,6 +5168,14 @@ function updateTicketSavedViewButtons() {
   }
 }
 
+function setTicketSavedViewMenuOpen(open) {
+  const trigger = document.querySelector("#ticketSavedViewMenuTrigger");
+  const panel = document.querySelector("#ticketSavedViewMenuPanel");
+  if (!trigger || !panel) return;
+  panel.hidden = !open;
+  trigger.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
 function clearActiveTicketSavedView({ announce = true } = {}) {
   resetTicketFilters();
   if (typeof setMyFocusMode === "function") {
@@ -5265,6 +5273,10 @@ function initTicketFilterChrome() {
   const saveBtn = document.querySelector("#ticketSaveViewButton");
   const clearBtn = document.querySelector("#ticketClearViewButton");
   const deleteBtn = document.querySelector("#ticketDeleteViewButton");
+  const viewMenuTrigger = document.querySelector("#ticketSavedViewMenuTrigger");
+  const viewMenuPanel = document.querySelector("#ticketSavedViewMenuPanel");
+  const viewMenu = viewMenuTrigger?.closest(".filter-view-menu");
+
   savedSelect?.addEventListener("change", () => {
     const value = cleanText(savedSelect.value);
     if (!value || value === TICKET_SAVED_VIEW_CLEAR_VALUE) {
@@ -5274,9 +5286,33 @@ function initTicketFilterChrome() {
     loadTicketSavedView(value);
     updateTicketSavedViewButtons();
   });
-  saveBtn?.addEventListener("click", () => saveCurrentTicketFilterView());
-  clearBtn?.addEventListener("click", () => clearActiveTicketSavedView());
-  deleteBtn?.addEventListener("click", () => deleteTicketSavedView(savedSelect?.value || ""));
+  viewMenuTrigger?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setTicketSavedViewMenuOpen(Boolean(viewMenuPanel?.hidden));
+  });
+  document.addEventListener("click", (event) => {
+    if (!viewMenuPanel || viewMenuPanel.hidden) return;
+    if (viewMenu?.contains(event.target)) return;
+    setTicketSavedViewMenuOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && viewMenuPanel && !viewMenuPanel.hidden) {
+      setTicketSavedViewMenuOpen(false);
+      viewMenuTrigger?.focus();
+    }
+  });
+  saveBtn?.addEventListener("click", () => {
+    saveCurrentTicketFilterView();
+    setTicketSavedViewMenuOpen(false);
+  });
+  clearBtn?.addEventListener("click", () => {
+    clearActiveTicketSavedView();
+    setTicketSavedViewMenuOpen(false);
+  });
+  deleteBtn?.addEventListener("click", () => {
+    deleteTicketSavedView(savedSelect?.value || "");
+    setTicketSavedViewMenuOpen(false);
+  });
 
   renderTicketSavedViewsSelect();
   syncTicketFilterPillStates();

@@ -4407,14 +4407,20 @@ body:not(.sidebar-collapsed) .ribbon-low-stock-slot {
 }
 
 .ticket-table .actions-col {
-  width: 48px;
-  min-width: 48px;
-  max-width: 56px;
-  padding: 4px 6px;
+  width: 84px;
+  min-width: 84px;
+  max-width: 96px;
+  padding: 6px 16px 6px 10px;
   text-align: center;
-  white-space: normal;
+  white-space: nowrap;
   vertical-align: middle;
   overflow: visible;
+}
+
+.ticket-table thead th.actions-col {
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 body.modal-open {
@@ -4956,10 +4962,10 @@ tbody tr.is-unsynced > td:first-child {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   margin: 0;
   padding: 0;
   border: 1px solid var(--line);
@@ -5463,12 +5469,12 @@ tbody tr.milestone-today:not(.status-blocked) .overflow-menu-item.ticket-milesto
 
 #ticketTable.ticket-table-can-edit .actions-col,
 #projectTable.ticket-table-can-edit .actions-col {
-  width: 48px;
-  min-width: 48px;
-  max-width: 56px;
-  padding: 4px 6px;
+  width: 84px;
+  min-width: 84px;
+  max-width: 96px;
+  padding: 6px 16px 6px 10px;
   text-align: center;
-  white-space: normal;
+  white-space: nowrap;
   vertical-align: middle;
   overflow: visible;
 }
@@ -5756,8 +5762,31 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: 10px 14px;
+  row-gap: 12px;
+  min-width: 0;
+}
+
+.filter-toolbar-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.filter-toolbar-group--search {
+  flex: 1 1 200px;
+  min-width: 180px;
+  max-width: 360px;
+}
+
+.filter-toolbar-group--end {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
 }
 
 .ticket-filters-control {
@@ -5968,9 +5997,10 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 180px;
+  flex: 1 1 auto;
+  width: 100%;
   min-width: 160px;
-  max-width: 320px;
+  max-width: none;
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--line-strong);
@@ -6046,14 +6076,14 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 
 .filter-saved-views {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
 .filter-saved-views select {
-  min-width: 128px;
+  min-width: 140px;
   max-width: 180px;
   height: 36px;
   min-height: 36px;
@@ -6063,6 +6093,88 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   background-color: #fff;
   font-size: 12px;
   font-weight: 600;
+}
+
+.filter-view-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.filter-view-menu-trigger {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: #3f3f46;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.filter-view-menu-trigger:hover,
+.filter-view-menu-trigger:focus-visible,
+.filter-view-menu-trigger[aria-expanded="true"] {
+  background: #f8fafc;
+  outline: none;
+}
+
+.filter-view-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  min-width: 148px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+}
+
+.filter-view-menu-panel[hidden] {
+  display: none !important;
+}
+
+.filter-view-menu-item {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.filter-view-menu-item:hover,
+.filter-view-menu-item:focus-visible {
+  background: #f1f5f9;
+  outline: none;
+}
+
+.filter-view-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.filter-view-menu-item--danger {
+  color: var(--red);
 }
 
 .filter-view-btn {
@@ -6081,7 +6193,7 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 }
 
 .filter-create-btn {
-  margin-left: auto;
+  margin-left: 0;
   min-height: 36px;
   padding: 0 16px;
   border-radius: 999px;
@@ -6093,21 +6205,33 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   border-radius: 999px;
 }
 
+@media (max-width: 1100px) {
+  .filter-toolbar-group--end {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .filter-toolbar-group--search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}
+
 @media (max-width: 900px) {
   .ticket-filter-primary,
   .filters-popover {
-    gap: 8px;
+    gap: 10px;
+  }
+
+  .filter-toolbar-group,
+  .filter-toolbar-group--end {
+    width: 100%;
   }
 
   .filter-create-btn {
-    margin-left: 0;
-    width: 100%;
+    flex: 1 1 auto;
     justify-content: center;
-  }
-
-  .filter-search-modern {
-    flex: 1 1 100%;
-    max-width: none;
   }
 
   .filter-saved-views {
@@ -7056,17 +7180,20 @@ body.view-focus #projectTable td.remarks-col {
   }
 
   .ticket-table-wrap > #ticketTable.ticket-table .ticket-col-compact,
-  .ticket-table-wrap > #projectTable.ticket-table .ticket-col-compact,
-  .ticket-table-wrap > #ticketTable.ticket-table .actions-col,
-  .ticket-table-wrap > #projectTable.ticket-table .actions-col {
+  .ticket-table-wrap > #projectTable.ticket-table .ticket-col-compact {
     padding-left: 4px;
     padding-right: 4px;
   }
 
   .ticket-table-wrap > #ticketTable.ticket-table .actions-col,
-  .ticket-table-wrap > #projectTable.ticket-table .actions-col {
-    min-width: 0;
-    max-width: none;
+  .ticket-table-wrap > #projectTable.ticket-table .actions-col,
+  .ticket-table-wrap > #ticketTable.ticket-table-can-edit .actions-col,
+  .ticket-table-wrap > #projectTable.ticket-table-can-edit .actions-col {
+    width: 84px;
+    min-width: 84px;
+    max-width: 96px;
+    padding: 6px 16px 6px 10px;
+    white-space: nowrap;
   }
 
   /* inline-flex ignores text-overflow, so long statuses were hard-cut. */
