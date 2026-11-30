@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=252">
+    <link rel="stylesheet" href="./styles.css?v=253">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
@@ -520,9 +520,7 @@
                     </label>
                   </div>
 
-                  <span class="filter-divider" aria-hidden="true"></span>
-
-                  <div class="filter-toolbar-group filter-toolbar-group--views">
+                  <div class="filter-toolbar-group filter-toolbar-group--end">
                     <div class="filter-saved-views" aria-label="Saved filter views">
                       <select id="ticketSavedViewSelect" aria-label="Load saved view">
                         <option value="">Saved views</option>
@@ -539,9 +537,6 @@
                         </div>
                       </div>
                     </div>
-                  </div>
-
-                  <div class="filter-toolbar-group filter-toolbar-group--end">
                     <button class="primary-button filter-create-btn" id="openTicketCreateButton" type="button" data-requires="createTicket">+ Create Ticket</button>
                     <div class="ticket-filters-control ticket-filters-control--end">
                       <button class="filters-trigger-btn" id="toggleTicketAdvancedFilters" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="ticketAdvancedFilters">

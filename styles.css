@@ -4407,20 +4407,23 @@ body:not(.sidebar-collapsed) .ribbon-low-stock-slot {
 }
 
 .ticket-table .actions-col {
-  width: 84px;
-  min-width: 84px;
-  max-width: 96px;
-  padding: 6px 16px 6px 10px;
+  width: 5.75rem;
+  min-width: 5.75rem;
+  max-width: 6.5rem;
+  padding: 6px 18px 6px 10px;
   text-align: center;
   white-space: nowrap;
   vertical-align: middle;
   overflow: visible;
+  box-sizing: border-box;
 }
 
 .ticket-table thead th.actions-col {
-  white-space: nowrap;
+  white-space: nowrap !important;
   overflow: visible;
   text-overflow: clip;
+  word-break: normal;
+  overflow-wrap: normal;
 }
 
 body.modal-open {
@@ -5469,14 +5472,15 @@ tbody tr.milestone-today:not(.status-blocked) .overflow-menu-item.ticket-milesto
 
 #ticketTable.ticket-table-can-edit .actions-col,
 #projectTable.ticket-table-can-edit .actions-col {
-  width: 84px;
-  min-width: 84px;
-  max-width: 96px;
-  padding: 6px 16px 6px 10px;
+  width: 5.75rem;
+  min-width: 5.75rem;
+  max-width: 6.5rem;
+  padding: 6px 18px 6px 10px;
   text-align: center;
   white-space: nowrap;
   vertical-align: middle;
   overflow: visible;
+  box-sizing: border-box;
 }
 
 #ticketTable.ticket-table-can-edit .remarks-col {
@@ -5762,31 +5766,39 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
-  row-gap: 12px;
+  justify-content: flex-start;
+  gap: 10px 12px;
+  row-gap: 10px;
+  width: 100%;
   min-width: 0;
 }
 
 .filter-toolbar-group {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: 0 1 auto;
+}
+
+.filter-toolbar-group--primary {
+  flex: 0 1 auto;
 }
 
 .filter-toolbar-group--search {
-  flex: 1 1 200px;
+  flex: 1 1 220px;
   min-width: 180px;
-  max-width: 360px;
+  max-width: none;
 }
 
 .filter-toolbar-group--end {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 10px;
-  margin-left: auto;
+  margin-left: 0;
+  flex: 0 0 auto;
 }
 
 .ticket-filters-control {
@@ -6205,16 +6217,14 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   border-radius: 999px;
 }
 
-@media (max-width: 1100px) {
-  .filter-toolbar-group--end {
-    margin-left: 0;
-    width: 100%;
-    justify-content: flex-end;
+@media (max-width: 1200px) {
+  .filter-toolbar-group--search {
+    flex: 1 1 160px;
+    min-width: 140px;
   }
 
-  .filter-toolbar-group--search {
-    flex: 1 1 100%;
-    max-width: none;
+  .ticket-filters--modern .filter-pill--sort select {
+    max-width: min(200px, 36vw);
   }
 }
 
@@ -6224,18 +6234,24 @@ tbody tr.milestone-today:not(.status-blocked):hover {
     gap: 10px;
   }
 
-  .filter-toolbar-group,
+  .filter-toolbar-group--primary,
+  .filter-toolbar-group--search,
   .filter-toolbar-group--end {
+    flex: 1 1 100%;
     width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .filter-toolbar-group--end {
+    justify-content: flex-start;
   }
 
   .filter-create-btn {
-    flex: 1 1 auto;
-    justify-content: center;
+    flex: 0 0 auto;
   }
 
   .filter-saved-views {
-    width: 100%;
+    flex: 1 1 auto;
   }
 
   .filter-saved-views select {
@@ -7189,10 +7205,10 @@ body.view-focus #projectTable td.remarks-col {
   .ticket-table-wrap > #projectTable.ticket-table .actions-col,
   .ticket-table-wrap > #ticketTable.ticket-table-can-edit .actions-col,
   .ticket-table-wrap > #projectTable.ticket-table-can-edit .actions-col {
-    width: 84px;
-    min-width: 84px;
-    max-width: 96px;
-    padding: 6px 16px 6px 10px;
+    width: 5.75rem;
+    min-width: 5.75rem;
+    max-width: 6.5rem;
+    padding: 6px 18px 6px 10px;
     white-space: nowrap;
   }
 
@@ -7247,7 +7263,9 @@ body.view-focus #projectTable td.remarks-col {
 
   .ticket-table-wrap > #ticketTable.ticket-table thead th.actions-col,
   .ticket-table-wrap > #projectTable.ticket-table thead th.actions-col {
-    width: 2.75rem;
+    width: 5.75rem;
+    min-width: 5.75rem;
+    white-space: nowrap !important;
   }
 
   .ticket-table-wrap > #ticketTable.ticket-table .ticket-row-actions,
@@ -7326,24 +7344,26 @@ body.view-focus #projectTable td.remarks-col {
     width: 3.75rem;
   }
 
-  /* Single ⋯ overflow trigger; keep Actions narrow so Task keeps width. */
+  /* Single ⋯ overflow trigger; keep header fully readable. */
   .ticket-table-wrap > #ticketTable.ticket-table thead th.actions-col,
   .ticket-table-wrap > #projectTable.ticket-table thead th.actions-col {
-    width: 2.5rem;
+    width: 5.5rem;
+    min-width: 5.5rem;
+    white-space: nowrap !important;
   }
 
   .ticket-table-wrap > #ticketTable.ticket-table .actions-col,
   .ticket-table-wrap > #projectTable.ticket-table .actions-col {
-    padding-left: 2px;
-    padding-right: 2px;
+    padding-left: 6px;
+    padding-right: 14px;
   }
 
   .ticket-table-wrap > #ticketTable.ticket-table .overflow-menu-trigger,
   .ticket-table-wrap > #projectTable.ticket-table .overflow-menu-trigger {
-    width: 24px;
-    height: 24px;
-    min-width: 24px;
-    min-height: 24px;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
   }
 
   /* Outside-hours adds Completed: the stamp wraps to two lines, the meta
