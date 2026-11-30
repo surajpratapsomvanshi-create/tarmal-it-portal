@@ -5127,17 +5127,30 @@ function applyTicketFilterSnapshot(snapshot = {}) {
   if (hasAdvanced) setTicketAdvancedFiltersOpen(true);
 }
 
+const TICKET_SAVED_VIEW_CLEAR_VALUE = "__clear__";
+
 function renderTicketSavedViewsSelect(selectedName = "") {
   const select = document.querySelector("#ticketSavedViewSelect");
   if (!select) return;
   const views = readTicketSavedViews();
-  const current = cleanText(selectedName || select.value);
-  select.innerHTML = `<option value="">Saved views</option>${views.map((view) => {
-    const name = cleanText(view.name);
-    return `<option value="${escapeHtml(name)}"${name === current ? " selected" : ""}>${escapeHtml(name)}</option>`;
-  }).join("")}`;
+  const rawSelected = selectedName === undefined || selectedName === null
+    ? select.value
+    : selectedName;
+  const current = cleanText(rawSelected) === TICKET_SAVED_VIEW_CLEAR_VALUE
+    ? ""
+    : cleanText(rawSelected);
+  select.innerHTML = [
+    `<option value="">Saved views</option>`,
+    `<option value="${TICKET_SAVED_VIEW_CLEAR_VALUE}">Clear view</option>`,
+    ...views.map((view) => {
+      const name = cleanText(view.name);
+      return `<option value="${escapeHtml(name)}"${name === current ? " selected" : ""}>${escapeHtml(name)}</option>`;
+    })
+  ].join("");
   if (current && !views.some((view) => cleanText(view.name) === current)) {
     select.value = "";
+  } else {
+    select.value = current;
   }
   updateTicketSavedViewButtons();
 }
@@ -5145,7 +5158,28 @@ function renderTicketSavedViewsSelect(selectedName = "") {
 function updateTicketSavedViewButtons() {
   const select = document.querySelector("#ticketSavedViewSelect");
   const deleteBtn = document.querySelector("#ticketDeleteViewButton");
-  if (deleteBtn) deleteBtn.disabled = !cleanText(select?.value);
+  const clearBtn = document.querySelector("#ticketClearViewButton");
+  const active = Boolean(cleanText(select?.value))
+    && cleanText(select?.value) !== TICKET_SAVED_VIEW_CLEAR_VALUE;
+  if (deleteBtn) deleteBtn.disabled = !active;
+  if (clearBtn) {
+    clearBtn.disabled = !active;
+    clearBtn.hidden = !active;
+  }
+}
+
+function clearActiveTicketSavedView({ announce = true } = {}) {
+  resetTicketFilters();
+  if (typeof setMyFocusMode === "function") {
+    try {
+      setMyFocusMode(false, { render: false });
+    } catch {
+      // Focus mode may not be ready during early init.
+    }
+  }
+  renderTicketSavedViewsSelect("");
+  scheduleRenderTickets({ immediate: true });
+  if (announce) setStatus("ok", "Cleared saved view");
 }
 
 function saveCurrentTicketFilterView() {
@@ -5229,12 +5263,19 @@ function initTicketFilterChrome() {
 
   const savedSelect = document.querySelector("#ticketSavedViewSelect");
   const saveBtn = document.querySelector("#ticketSaveViewButton");
+  const clearBtn = document.querySelector("#ticketClearViewButton");
   const deleteBtn = document.querySelector("#ticketDeleteViewButton");
   savedSelect?.addEventListener("change", () => {
+    const value = cleanText(savedSelect.value);
+    if (!value || value === TICKET_SAVED_VIEW_CLEAR_VALUE) {
+      clearActiveTicketSavedView();
+      return;
+    }
+    loadTicketSavedView(value);
     updateTicketSavedViewButtons();
-    if (cleanText(savedSelect.value)) loadTicketSavedView(savedSelect.value);
   });
   saveBtn?.addEventListener("click", () => saveCurrentTicketFilterView());
+  clearBtn?.addEventListener("click", () => clearActiveTicketSavedView());
   deleteBtn?.addEventListener("click", () => deleteTicketSavedView(savedSelect?.value || ""));
 
   renderTicketSavedViewsSelect();

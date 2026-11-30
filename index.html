@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=250">
+    <link rel="stylesheet" href="./styles.css?v=251">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=269" defer></script>
+    <script src="./app.js?v=270" defer></script>
     <script src="./assets.js?v=46" defer></script>
     <script src="./documents.js?v=13" defer></script>
     <script src="./procurement.js?v=7" defer></script>
@@ -519,8 +519,10 @@
                   <div class="filter-saved-views" aria-label="Saved filter views">
                     <select id="ticketSavedViewSelect" aria-label="Load saved view">
                       <option value="">Saved views</option>
+                      <option value="__clear__">Clear view</option>
                     </select>
                     <button class="secondary-button filter-view-btn" id="ticketSaveViewButton" type="button" title="Save current filters as a named view">Save view</button>
+                    <button class="secondary-button filter-view-btn filter-view-clear" id="ticketClearViewButton" type="button" disabled hidden title="Exit saved view and reset filters">Clear</button>
                     <button class="secondary-button filter-view-btn filter-view-delete" id="ticketDeleteViewButton" type="button" disabled title="Delete selected saved view">Delete</button>
                   </div>
 
