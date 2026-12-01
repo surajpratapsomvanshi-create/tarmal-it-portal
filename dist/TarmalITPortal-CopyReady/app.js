@@ -11494,13 +11494,106 @@ function ensureUnsyncedTicketId(ticket) {
   return updated || normalizeTicket({ ...ticket, ticketId });
 }
 
+function isPendingSheetUpdateTicket(ticket) {
+  return Boolean(
+    ticket
+    && Number(ticket.sheetRow) >= 2
+    && Number(ticket.pendingSheetSync) > 0
+    && cleanText(ticket.Status) !== SOFT_DELETED_STATUS
+  );
+}
+
+let pendingUpdateRetryInFlight = false;
+const pendingUpdateLastAttempt = new Map();
+const PENDING_UPDATE_RETRY_GAP_MS = 45000;
+
 function scheduleUnsyncedTicketRetry(delayMs = 1500) {
   if (!SHEET_WEB_APP_URL) return;
   if (unsyncedCreateRetryTimer) window.clearTimeout(unsyncedCreateRetryTimer);
   unsyncedCreateRetryTimer = window.setTimeout(() => {
     unsyncedCreateRetryTimer = 0;
-    retryUnsyncedTicketCreates().catch((error) => console.error(error));
+    flushPendingTicketSyncs().catch((error) => console.error(error));
   }, delayMs);
+}
+
+async function retryPendingTicketUpdates({ force = false } = {}) {
+  if (!SHEET_WEB_APP_URL) return { attempted: 0, saved: 0 };
+  if (pendingUpdateRetryInFlight) return { attempted: 0, saved: 0, busy: true };
+  if (!force && isTicketSaveInFlight()) {
+    scheduleUnsyncedTicketRetry(20000);
+    return { attempted: 0, saved: 0, deferred: true };
+  }
+
+  const now = Date.now();
+  const candidates = readTickets().map(normalizeTicket).filter((ticket) => {
+    if (!isPendingSheetUpdateTicket(ticket)) return false;
+    if (!cleanText(ticket.Owner)) return false;
+    if (force) return true;
+    const key = String(Number(ticket.sheetRow) || ticketStableId(ticket) || ticketIdentityKey(ticket));
+    const last = pendingUpdateLastAttempt.get(key) || 0;
+    return now - last >= PENDING_UPDATE_RETRY_GAP_MS;
+  });
+  if (!candidates.length) return { attempted: 0, saved: 0 };
+
+  pendingUpdateRetryInFlight = true;
+  let saved = 0;
+  let failed = 0;
+  try {
+    for (const ticket of candidates) {
+      const key = String(Number(ticket.sheetRow) || ticketStableId(ticket) || ticketIdentityKey(ticket));
+      pendingUpdateLastAttempt.set(key, Date.now());
+      try {
+        await sendTicketUpdateToSheet(ticket);
+        saved += 1;
+        pendingUpdateLastAttempt.delete(key);
+      } catch (error) {
+        failed += 1;
+        console.error("Retry update failed for pending ticket", key, error);
+      }
+    }
+  } finally {
+    pendingUpdateRetryInFlight = false;
+  }
+
+  if (saved) renderTickets({ force: true, activeOnly: true });
+  return { attempted: candidates.length, saved, failed };
+}
+
+async function flushPendingTicketSyncs(options = {}) {
+  const creates = await retryUnsyncedTicketCreates(options);
+  const updates = await retryPendingTicketUpdates(options);
+  if ((creates.failed || updates.failed) && !options.force) {
+    scheduleUnsyncedTicketRetry(30000);
+  }
+  return { creates, updates };
+}
+
+async function queueBackgroundTicketSheetUpdate(sheetTicket, { hasPendingAttachments = false, sheetRow = 0 } = {}) {
+  if (!SHEET_WEB_APP_URL) {
+    setStatus("", "Saved locally. Sync is not configured.");
+    return { synced: false };
+  }
+  try {
+    await sendTicketUpdateToSheet(sheetTicket);
+    if (resolveTicketRecurrenceValue(sheetTicket)) {
+      clearLocalSeriesRecurrenceExcept(sheetTicket);
+    }
+    if (hasPendingAttachments) {
+      const attachmentsSaved = await verifyDriveUploadAfterSave(sheetRow || Number(sheetTicket.sheetRow) || 0);
+      if (!attachmentsSaved) {
+        setStatus("error", "Saved — screenshot upload still pending; will retry");
+        scheduleUnsyncedTicketRetry(5000);
+        return { synced: true, attachmentsPending: true };
+      }
+    }
+    renderTickets({ force: true, activeOnly: true });
+    return { synced: true };
+  } catch (error) {
+    console.error(error);
+    scheduleUnsyncedTicketRetry(3000);
+    setStatus("error", `${friendlySheetSyncError(error)} — kept locally, will retry`);
+    return { synced: false, error };
+  }
 }
 
 async function retryUnsyncedTicketCreates({ onlyKey = "", force = false } = {}) {
@@ -11925,7 +12018,9 @@ async function refreshFromSheet(options = {}) {
       });
     }
     if (!options.silent) setStatus("online", `Loaded ${tickets.length} tickets`);
-    if (tickets.some(isUnsyncedLocalTicket)) scheduleUnsyncedTicketRetry();
+    if (tickets.some((ticket) => isUnsyncedLocalTicket(ticket) || isPendingSheetUpdateTicket(ticket))) {
+      scheduleUnsyncedTicketRetry();
+    }
 
     if (!options.skipScreenshotSync) {
       const syncPromise = syncPendingScreenshotsToDrive(getValidTickets());
@@ -12061,10 +12156,15 @@ function initAutoRefresh() {
       return;
     }
     markPortalUserActivity();
+    scheduleUnsyncedTicketRetry(800);
     autoRefreshTickets().then((result) => {
       const delay = result === "deferred" ? 20000 : getAutoRefreshDelayMs();
       scheduleNextAutoRefresh(delay);
     });
+  });
+  window.addEventListener("online", () => {
+    setStatus("online", "Back online — syncing pending tickets…");
+    scheduleUnsyncedTicketRetry(500);
   });
 }
 
@@ -12305,36 +12405,35 @@ form?.addEventListener("submit", async (event) => {
   }
   addTicketsToMyFocus(focusTickets);
   renderTickets();
-  setTicketSubmitProgress(22, "Tickets saved locally");
+  setTicketSubmitProgress(70, "Saved locally");
   await yieldToUi();
 
-  try {
-    if (SHEET_WEB_APP_URL) {
-      const waitLabel = ticketsToCreate.length > 1
-        ? `Saving ${ticketsToCreate.length} tickets to Google Sheets...`
-        : "Saving ticket to Google Sheets...";
-      setTicketSubmitProgress(30, waitLabel);
-      // Creep past the old ~85% freeze point while Apps Script writes rows.
-      startTicketSubmitProgressCreep(92, "Almost done — finishing save...");
-      await sendNewTicketsToSheet(
-        sheetCreateTickets,
-        (index, total) => {
-        const step = 30 + Math.round(((index + 1) / Math.max(total, 1)) * 50);
-        const label = total > 1
-          ? `Saving ticket ${index + 1} of ${total} to Google Sheets...`
-          : "Saving ticket to Google Sheets...";
-        setTicketSubmitProgress(step, label);
-      });
-      setTicketSubmitProgress(96, "Ticket saved");
-      rekeyCreatedMyFocusTickets(focusTickets);
-      renderTickets();
+  // Optimistic UI: acknowledge local save immediately; sheet sync runs in background.
+  form.reset();
+  clearTicketFormOwners();
+  clearTicketNotesEditor(ticketNotesEditor, ticketNotesInput);
+  form.elements["Start date"].valueAsDate = new Date();
+  finishTicketSubmitProgress(true);
+  closeTicketCreateModal();
 
-      form.reset();
-      clearTicketFormOwners();
-      clearTicketNotesEditor(ticketNotesEditor, ticketNotesInput);
-      form.elements["Start date"].valueAsDate = new Date();
-      finishTicketSubmitProgress(true);
-      closeTicketCreateModal();
+  if (!SHEET_WEB_APP_URL) {
+    setStatus("ok", "Saved locally (sync not configured)");
+    clearDuplicateTicketInFlight();
+    return;
+  }
+
+  setStatus(
+    "online",
+    navigator.onLine === false
+      ? "Saved locally — will sync when online"
+      : "Saved locally — syncing…"
+  );
+
+  void (async () => {
+    try {
+      await sendNewTicketsToSheet(sheetCreateTickets);
+      rekeyCreatedMyFocusTickets(focusTickets);
+      renderTickets({ force: true, activeOnly: true });
 
       const needsBackgroundScreenshots = ticketsToCreate.some((ticket) => {
         const saved = getValidTickets().find((entry) =>
@@ -12357,31 +12456,20 @@ form?.addEventListener("submit", async (event) => {
           (ticketStableId(ticket) && ticketStableId(entry) === ticketStableId(ticket))
           || ticketIdentityKey(entry) === ticketIdentityKey(ticket)
         );
-        // Exact SAP/Infra only — Daily-* / MOM never report as pending approval.
         return saved && isPendingApprovalStatus(saved.Status) && isExactProjectType(saved.Type);
       })) {
         setStatus("online", "Ticket created — sent for manager approval");
       } else {
         setStatus("ok", "Ticket created successfully");
       }
-    } else {
-      setTicketSubmitProgress(70, "Saved locally (sync not configured)");
-      await yieldToUi();
-      form.reset();
-      clearTicketFormOwners();
-      clearTicketNotesEditor(ticketNotesEditor, ticketNotesInput);
-      form.elements["Start date"].valueAsDate = new Date();
-      finishTicketSubmitProgress(true);
-      closeTicketCreateModal();
+    } catch (error) {
+      console.error(error);
+      scheduleUnsyncedTicketRetry(2000);
+      setStatus("error", `${friendlySheetSyncError(error)} — saved locally, will retry`);
+    } finally {
+      clearDuplicateTicketInFlight();
     }
-  } catch (error) {
-    resetTicketSubmitProgress("Sync failed — saved locally");
-    const message = friendlySheetSyncError(error);
-    setStatus("error", message);
-    console.error(error);
-  } finally {
-    clearDuplicateTicketInFlight();
-  }
+  })();
 });
 
 ticketEditForm?.addEventListener("submit", async (event) => {
@@ -12465,7 +12553,7 @@ ticketEditForm?.addEventListener("submit", async (event) => {
   ticketEditSubmitInFlight = true;
   ticketEditForm.classList.add("ticket-form-submitting");
   setTicketEditBusyState({ saving: true });
-  setStatus("", "Saving ticket...");
+  setStatus("", "Saving ticket locally...");
 
   try {
     updateLocalTicket(localTicket, { allowCreate: false });
@@ -12482,43 +12570,32 @@ ticketEditForm?.addEventListener("submit", async (event) => {
     alert(`${message}\n\nThe editor will stay open so you can retry.`);
     return;
   }
-  renderTickets({ force: true, activeOnly: true });
 
-  try {
-    await sendTicketUpdateToSheet(sheetTicket);
-    if (resolveTicketRecurrenceValue(sheetTicket)) {
-      clearLocalSeriesRecurrenceExcept(sheetTicket);
-    }
-    const hasPendingAttachments = extractNoteAttachments(updatedTicket.NotesHtml || "").length > 0;
-    const attachmentsSaved = !hasPendingAttachments
-      || await verifyDriveUploadAfterSave(updatedTicket.sheetRow);
-    ticketEditSubmitInFlight = false;
-    ticketEditForm.classList.remove("ticket-form-submitting");
-    setTicketEditBusyState();
-    resetTicketEditSaveUi();
-    if (attachmentsSaved) {
-      closeTicketEditor();
-    } else {
-      alert("Ticket fields saved, but screenshot upload to Google Drive failed.\n\nKeep the editor open and click Save again, or run setupDriveAccess in Apps Script.");
-    }
-    renderTickets({ force: true, activeOnly: true });
-    lastPresentationBoardSignature = "";
-    renderPresentationView();
-  } catch (error) {
-    const message = friendlySheetSyncError(error);
-    setStatus("error", message);
-    console.error(error);
-    // Quiet retries already happened for transient lock contention. Only alert
-    // for non-busy failures; busy exhaustion stays in the status bar.
-    if (!isSheetBusyError(error)) {
-      alert(`${message}\n\nThe editor will stay open so you can retry.`);
-    }
-  } finally {
-    ticketEditSubmitInFlight = false;
-    ticketEditForm.classList.remove("ticket-form-submitting");
-    setTicketEditBusyState();
-    resetTicketEditSaveUi();
-  }
+  // Optimistic UI: localStorage is source of truth for the click; sheet sync is background.
+  ticketEditSubmitInFlight = false;
+  ticketEditForm.classList.remove("ticket-form-submitting");
+  setTicketEditBusyState();
+  resetTicketEditSaveUi();
+  closeTicketEditor();
+  renderTickets({ force: true, activeOnly: true });
+  lastPresentationBoardSignature = "";
+  renderPresentationView();
+  setStatus(
+    "online",
+    !SHEET_WEB_APP_URL
+      ? "Saved locally (sync not configured)"
+      : (navigator.onLine === false
+        ? "Saved locally — will sync when online"
+        : "Saved locally — syncing…")
+  );
+
+  if (!SHEET_WEB_APP_URL) return;
+
+  const hasPendingAttachments = extractNoteAttachments(updatedTicket.NotesHtml || "").length > 0;
+  queueBackgroundTicketSheetUpdate(sheetTicket, {
+    hasPendingAttachments,
+    sheetRow: Number(updatedTicket.sheetRow) || Number(sheetTicket.sheetRow) || 0
+  }).catch((error) => console.error(error));
 });
 
 closeTicketEditButton?.addEventListener("click", closeTicketEditor);
