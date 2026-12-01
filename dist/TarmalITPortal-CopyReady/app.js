@@ -1165,8 +1165,24 @@ function normalizePriority(value) {
   return "20";
 }
 
+/** Display-only priority label. Storage stays 80/20 (or existing High/Low/Medium text). */
 function formatPriorityLabel(value) {
-  return normalizePriority(value) === "80" ? "High" : "Low";
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const lower = raw.toLowerCase();
+  if (lower === "80" || lower === "high") return "High";
+  if (lower === "20" || lower === "low") return "Low";
+  if (lower === "medium" || lower === "med" || lower === "50") return "Medium";
+  const num = Number(raw);
+  if (Number.isFinite(num) && /^-?\d+(\.\d+)?$/.test(raw)) {
+    if (num >= 80) return "High";
+    if (num <= 20) return "Low";
+    return "Medium";
+  }
+  if (/^(high|low|medium)$/i.test(raw)) {
+    return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+  }
+  return raw;
 }
 
 function countNotesImages(editor) {
@@ -3746,25 +3762,45 @@ function resolveEmailForPersonName(name) {
   return "";
 }
 
+/**
+ * Keep ticket note line breaks for MOM Print/Email.
+ * Also split clubbed numbered items ("… approaches. 2. BDL" → two lines).
+ */
+function normalizeMomNotesLineBreaks(text) {
+  let next = cleanNotesText(text || "");
+  if (!next) return "";
+  next = next.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  // Numbered list items clubbed on one line → own line each.
+  next = next.replace(/([^\n])[ \t]+(?=\d{1,2}\.\s+)/g, "$1\n");
+  return cleanNotesText(next);
+}
+
 function collectMomDetailsFromEditForm() {
   const formElement = ticketEditForm;
   const notes = readTicketNotesEditor(ticketEditNotesEditor);
   syncTicketNotesHiddenInput(ticketEditNotesEditor, ticketEditNotesInput);
   const type = cleanText(formElement?.elements?.Type?.value || activeEditTicket?.Type || "");
-  // Keep note newlines (\n / \r\n) — never cleanText (it collapses whitespace to one line).
-  const notesText = cleanNotesText(
-    notes.text
+  // Prefer DOM walk (div/br → \n); never cleanText (collapses newlines).
+  const notesFromDom = ticketEditNotesEditor
+    ? htmlFragmentToNotesText(ticketEditNotesEditor)
+    : "";
+  const notesText = normalizeMomNotesLineBreaks(
+    notesFromDom
+    || notes.text
     || ticketEditNotesInput?.value
     || activeEditTicket?.Notes
     || activeEditTicket?.Remarks
     || ""
   );
   const notesHtml = String(notes.html || activeEditTicket?.NotesHtml || "").trim();
+  const priorityRaw = formElement?.elements?.Priority?.value || activeEditTicket?.Priority || "";
   return {
     Task: cleanText(formElement?.elements?.Task?.value || activeEditTicket?.Task || ""),
     Type: type || "MOM",
     Status: cleanText(formElement?.elements?.Status?.value || activeEditTicket?.Status || ""),
-    Priority: normalizePriority(formElement?.elements?.Priority?.value || activeEditTicket?.Priority || ""),
+    // Keep stored 80/20 for sync; display via formatPriorityLabel.
+    Priority: normalizePriority(priorityRaw),
+    PriorityLabel: formatPriorityLabel(priorityRaw) || formatPriorityLabel(normalizePriority(priorityRaw)) || "—",
     Owner: cleanText(formElement?.elements?.Owner?.value || activeEditTicket?.Owner || ""),
     "Raised By": cleanText(formElement?.elements?.["Raised By"]?.value || activeEditTicket?.["Raised By"] || ""),
     "Start date": canonicalizeTicketDate(formElement?.elements?.["Start date"]?.value || activeEditTicket?.["Start date"] || ""),
@@ -3781,12 +3817,12 @@ function formatMomFieldDate(value) {
 
 /** Plain notes for MOM email/PDF — preserves each ticket line (1. / 2. etc.). */
 function getMomNotesPlainText(details) {
-  const fromNotes = cleanNotesText(details?.Notes || "");
+  const fromNotes = normalizeMomNotesLineBreaks(details?.Notes || "");
   if (fromNotes) return fromNotes;
   const fromHtml = details?.NotesHtml
     ? htmlFragmentToNotesText(new DOMParser().parseFromString(String(details.NotesHtml), "text/html").body)
     : "";
-  return cleanNotesText(fromHtml) || "";
+  return normalizeMomNotesLineBreaks(fromHtml) || "";
 }
 
 /** Render notes as separate lines for PDF (matches ticket editor line breaks). */
@@ -3795,7 +3831,7 @@ function buildMomNotesHtmlBlock(details) {
   if (!plain) {
     return `<div class="notes-body">—</div>`;
   }
-  // Prefer plain text → one <div> per line so numbered items never club.
+  // One block per line so numbered items never club in print/PDF.
   const linesHtml = plain
     .split("\n")
     .map((line) => `<div class="notes-line">${escapeHtml(line) || "&nbsp;"}</div>`)
@@ -3805,13 +3841,14 @@ function buildMomNotesHtmlBlock(details) {
 
 function buildMomPlainSummary(details) {
   const notes = getMomNotesPlainText(details) || "—";
+  const priorityLabel = details.PriorityLabel || formatPriorityLabel(details.Priority) || "—";
   return [
     "Minutes of Meeting (MOM)",
     "",
     `Task: ${details.Task || "—"}`,
     `Type: ${details.Type || "MOM"}`,
     `Status: ${details.Status || "—"}`,
-    `Priority: ${details.Priority || "—"}`,
+    `Priority: ${priorityLabel}`,
     `Owner: ${details.Owner || "—"}`,
     `Raised By: ${details["Raised By"] || "—"}`,
     `Start Date: ${formatMomFieldDate(details["Start date"])}`,
@@ -3836,11 +3873,12 @@ function buildMomPrintHtml(details) {
   const title = details.Task ? `MOM — ${details.Task}` : "Minutes of Meeting";
   const notesBlock = buildMomNotesHtmlBlock(details);
 
+  const priorityLabel = details.PriorityLabel || formatPriorityLabel(details.Priority) || "—";
   const rows = [
     ["Task", details.Task || "—"],
     ["Type", details.Type || "MOM"],
     ["Status", details.Status || "—"],
-    ["Priority", details.Priority || "—"],
+    ["Priority", priorityLabel],
     ["Owner", details.Owner || "—"],
     ["Raised By", details["Raised By"] || "—"],
     ["Start Date", formatMomFieldDate(details["Start date"])],
@@ -9764,9 +9802,8 @@ function presentationOwnerLabel() {
 }
 
 function presentationPriorityLabel() {
-  if (selectedPresentationPriority === "80") return "High";
-  if (selectedPresentationPriority === "20") return "Low";
-  return "";
+  if (selectedPresentationPriority === "all" || !selectedPresentationPriority) return "";
+  return formatPriorityLabel(selectedPresentationPriority) || "";
 }
 
 function presentationTicketEndTimestamp(ticket) {
@@ -10877,7 +10914,8 @@ function myFocusListItemHtml(entry) {
   const ticketCompleted = myFocusCompletedKeys.has(entry.k);
   const done = Boolean(entry.d) || ticketCompleted;
   const name = entry.n || "(untitled ticket)";
-  const priorityClass = entry.p === "80" ? "high" : "low";
+  const priorityClass = normalizePriority(entry.p) === "80" ? "high" : "low";
+  const priorityLabel = formatPriorityLabel(entry.p) || "Low";
   const nameHtml = missing
     ? `<span class="my-focus-name" title="Not in the loaded tickets (deleted or not loaded yet)">${escapeHtml(name)} <em>(not loaded)</em></span>`
     : `<button class="my-focus-name" type="button" data-focus-jump title="Go to ticket">${escapeHtml(name)}</button>`;
@@ -10889,7 +10927,7 @@ function myFocusListItemHtml(entry) {
     <li class="my-focus-item${done ? " is-done" : ""}${ticketCompleted ? " is-ticket-completed" : ""}${missing ? " is-missing" : ""}" data-focus-key="${escapeHtml(entry.k)}">
       ${checkHtml}
       ${nameHtml}
-      <span class="priority-pill priority-${priorityClass} my-focus-priority">${entry.p === "80" ? "High" : "Low"}</span>
+      <span class="priority-pill priority-${priorityClass} my-focus-priority">${escapeHtml(priorityLabel)}</span>
       <button class="my-focus-remove" type="button" data-focus-remove aria-label="Remove ${escapeHtml(name)} from My Focus" title="Remove from My Focus">×</button>
     </li>`;
 }
