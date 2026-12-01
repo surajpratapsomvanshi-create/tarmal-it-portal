@@ -13,7 +13,7 @@
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=273" defer></script>
+    <script src="./app.js?v=274" defer></script>
     <script src="./assets.js?v=46" defer></script>
     <script src="./documents.js?v=13" defer></script>
     <script src="./procurement.js?v=7" defer></script>
@@ -1780,6 +1780,8 @@
             </div>
             <div class="modal-actions-group">
               <button class="secondary-button" id="addSubtaskFromEditButton" type="button" hidden>Add Sub-task</button>
+              <button class="secondary-button" id="printMomEditButton" type="button" hidden>Print</button>
+              <button class="secondary-button" id="emailMomEditButton" type="button" hidden>Email</button>
               <button class="secondary-button" id="cancelTicketEditButton" type="button">Cancel</button>
               <button class="primary-button" id="ticketEditSaveButton" type="submit">Save Changes</button>
             </div>

@@ -218,6 +218,8 @@ const ticketEditParentContext = document.querySelector("#ticketEditParentContext
 const ticketEditApprovalNote = document.querySelector("#ticketEditApprovalNote");
 const ticketEditParentLink = document.querySelector("#ticketEditParentLink");
 const addSubtaskFromEditButton = document.querySelector("#addSubtaskFromEditButton");
+const printMomEditButton = document.querySelector("#printMomEditButton");
+const emailMomEditButton = document.querySelector("#emailMomEditButton");
 const ticketNotesEditor = document.querySelector("#ticketNotesEditor");
 const ticketNotesInput = document.querySelector("#ticketNotesInput");
 const ticketEditNotesEditor = document.querySelector("#ticketEditNotesEditor");
@@ -3713,6 +3715,276 @@ function isExactInfraType(type) {
 
 function isExactMomType(type) {
   return String(type || "").trim().toLowerCase() === "mom";
+}
+
+function syncMomEditActionsVisibility() {
+  const show = isExactMomType(ticketEditForm?.elements?.Type?.value || "");
+  if (printMomEditButton) printMomEditButton.hidden = !show;
+  if (emailMomEditButton) emailMomEditButton.hidden = !show;
+}
+
+function resolveEmailForPersonName(name) {
+  const target = cleanText(name);
+  if (!target) return "";
+
+  const hierarchyMatch = readHierarchyRows().find((entry) =>
+    matchesHierarchyIdentity(target, entry.user)
+  );
+  if (cleanText(hierarchyMatch?.email)) return cleanText(hierarchyMatch.email);
+
+  try {
+    const users = typeof Auth?.readUsers === "function" ? Auth.readUsers() : [];
+    const userMatch = (Array.isArray(users) ? users : []).find((user) =>
+      matchesHierarchyIdentity(target, user?.name)
+      || matchesHierarchyIdentity(target, user?.username)
+    );
+    if (cleanText(userMatch?.email)) return cleanText(userMatch.email);
+  } catch {
+    // Auth users unavailable — fall through.
+  }
+
+  return "";
+}
+
+function collectMomDetailsFromEditForm() {
+  const formElement = ticketEditForm;
+  const notes = readTicketNotesEditor(ticketEditNotesEditor);
+  syncTicketNotesHiddenInput(ticketEditNotesEditor, ticketEditNotesInput);
+  const type = cleanText(formElement?.elements?.Type?.value || activeEditTicket?.Type || "");
+  return {
+    Task: cleanText(formElement?.elements?.Task?.value || activeEditTicket?.Task || ""),
+    Type: type || "MOM",
+    Status: cleanText(formElement?.elements?.Status?.value || activeEditTicket?.Status || ""),
+    Priority: normalizePriority(formElement?.elements?.Priority?.value || activeEditTicket?.Priority || ""),
+    Owner: cleanText(formElement?.elements?.Owner?.value || activeEditTicket?.Owner || ""),
+    "Raised By": cleanText(formElement?.elements?.["Raised By"]?.value || activeEditTicket?.["Raised By"] || ""),
+    "Start date": canonicalizeTicketDate(formElement?.elements?.["Start date"]?.value || activeEditTicket?.["Start date"] || ""),
+    "End date": canonicalizeTicketDate(formElement?.elements?.["End date"]?.value || activeEditTicket?.["End date"] || ""),
+    Milestone: canonicalizeTicketDate(formElement?.elements?.Milestone?.value || activeEditTicket?.Milestone || ""),
+    Notes: notes.text || cleanText(ticketEditNotesInput?.value || activeEditTicket?.Notes || ""),
+    NotesHtml: notes.html || cleanText(activeEditTicket?.NotesHtml || "")
+  };
+}
+
+function formatMomFieldDate(value) {
+  return formatDate(value) || "—";
+}
+
+function buildMomPlainSummary(details) {
+  const notes = cleanText(details.Notes) || "—";
+  return [
+    "Minutes of Meeting (MOM)",
+    "",
+    `Task: ${details.Task || "—"}`,
+    `Type: ${details.Type || "MOM"}`,
+    `Status: ${details.Status || "—"}`,
+    `Priority: ${details.Priority || "—"}`,
+    `Owner: ${details.Owner || "—"}`,
+    `Raised By: ${details["Raised By"] || "—"}`,
+    `Start Date: ${formatMomFieldDate(details["Start date"])}`,
+    `End Date: ${formatMomFieldDate(details["End date"])}`,
+    `Milestone: ${formatMomFieldDate(details.Milestone)}`,
+    "",
+    "Notes:",
+    notes,
+    "",
+    `Generated ${new Date().toLocaleString()} · Tarmal IT Portal`
+  ].join("\n");
+}
+
+function buildMomPrintHtml(details) {
+  const logoUrl = (() => {
+    try {
+      return new URL("./assets/tarmal-logo.png", window.location.href).href;
+    } catch {
+      return "./assets/tarmal-logo.png";
+    }
+  })();
+  const title = details.Task ? `MOM — ${details.Task}` : "Minutes of Meeting";
+  const notesHtml = cleanText(details.NotesHtml);
+  const notesBlock = notesHtml
+    ? `<div class="notes-body">${notesHtml}</div>`
+    : `<pre class="notes-pre">${escapeHtml(details.Notes || "—")}</pre>`;
+
+  const rows = [
+    ["Task", details.Task || "—"],
+    ["Type", details.Type || "MOM"],
+    ["Status", details.Status || "—"],
+    ["Priority", details.Priority || "—"],
+    ["Owner", details.Owner || "—"],
+    ["Raised By", details["Raised By"] || "—"],
+    ["Start Date", formatMomFieldDate(details["Start date"])],
+    ["End Date", formatMomFieldDate(details["End date"])],
+    ["Milestone", formatMomFieldDate(details.Milestone)]
+  ].map(([label, value]) => `
+      <tr>
+        <th>${escapeHtml(label)}</th>
+        <td>${escapeHtml(value)}</td>
+      </tr>`).join("");
+
+  return `<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>${escapeHtml(title)}</title>
+<style>
+  @page { size: A4; margin: 16mm; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+    color: #1f2937;
+    font-size: 12px;
+    line-height: 1.45;
+    padding: 18px 22px 28px;
+  }
+  .brand-header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .brand-logo { height: 42px; width: auto; }
+  .brand-text { font-size: 13px; color: #64748b; }
+  h1 { margin: 8px 0 4px; font-size: 22px; color: #0f172a; }
+  .subtitle { margin: 0 0 16px; color: #64748b; font-size: 12px; }
+  table.meta {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 18px;
+  }
+  table.meta th, table.meta td {
+    border: 1px solid #cbd5e1;
+    padding: 8px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+  table.meta th {
+    width: 28%;
+    background: #f8fafc;
+    color: #475569;
+    font-weight: 600;
+  }
+  h2 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #334155;
+  }
+  .notes-body, .notes-pre {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 12px 14px;
+    background: #fff;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .notes-pre { margin: 0; font-family: inherit; }
+  .notes-body img { max-width: 100%; height: auto; }
+  .meta-footer { margin-top: 18px; color: #94a3b8; font-size: 10px; }
+  .actions { margin-top: 16px; }
+  .actions button {
+    font: inherit;
+    padding: 8px 14px;
+    border: 1px solid #94a3b8;
+    border-radius: 6px;
+    background: #fff;
+    cursor: pointer;
+  }
+  @media print {
+    .actions { display: none !important; }
+    body { padding: 0; }
+  }
+</style>
+</head><body>
+  <div class="brand-header">
+    <img class="brand-logo" src="${escapeHtml(logoUrl)}" alt="Tarmal" onerror="this.style.display='none'">
+    <div class="brand-text">Tarmal Wire Products Ltd · IT Portal</div>
+  </div>
+  <h1>Minutes of Meeting</h1>
+  <p class="subtitle">MOM summary from Edit Ticket</p>
+  <table class="meta" aria-label="MOM details">${rows}
+  </table>
+  <h2>Notes</h2>
+  ${notesBlock}
+  <p class="meta-footer">Generated ${escapeHtml(new Date().toLocaleString())}</p>
+  <div class="actions">
+    <button type="button" onclick="window.print()">Print / Save as PDF</button>
+  </div>
+</body></html>`;
+}
+
+function printMomFromEdit() {
+  const details = collectMomDetailsFromEditForm();
+  if (!isExactMomType(details.Type)) {
+    alert("Print is only available when Type is MOM.");
+    return;
+  }
+
+  const html = buildMomPrintHtml(details);
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) {
+    alert("Pop-up blocked. Allow pop-ups for this site to print the MOM.");
+    return;
+  }
+
+  printWindow.document.open();
+  printWindow.document.write(html);
+  printWindow.document.close();
+
+  const triggerPrint = () => {
+    try {
+      printWindow.focus();
+      printWindow.print();
+    } catch (error) {
+      console.warn("MOM print failed:", error);
+    }
+  };
+
+  if (printWindow.document.readyState === "complete") {
+    window.setTimeout(triggerPrint, 120);
+  } else {
+    printWindow.addEventListener("load", () => window.setTimeout(triggerPrint, 80), { once: true });
+    window.setTimeout(triggerPrint, 400);
+  }
+}
+
+function emailMomFromEdit() {
+  const details = collectMomDetailsFromEditForm();
+  if (!isExactMomType(details.Type)) {
+    alert("Email is only available when Type is MOM.");
+    return;
+  }
+
+  const raisedByEmail = resolveEmailForPersonName(details["Raised By"]);
+  const ownerEmail = resolveEmailForPersonName(details.Owner);
+  const defaults = [...new Set([raisedByEmail, ownerEmail].filter(Boolean))];
+  const promptDefault = defaults.join(", ");
+  const promptMessage = defaults.length
+    ? `Send MOM email to (comma-separated):\nDefault: Raised By / Owner`
+    : "Enter recipient email(s) for this MOM (comma-separated):";
+  const entered = window.prompt(promptMessage, promptDefault);
+  if (entered === null) return;
+
+  const recipients = String(entered)
+    .split(/[;,]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!recipients.length) {
+    alert("Enter at least one recipient email address.");
+    return;
+  }
+
+  const subject = `MOM: ${details.Task || "Minutes of Meeting"}`;
+  let body = buildMomPlainSummary(details);
+  // Keep mailto URLs within common client length limits.
+  const maxBody = 1600;
+  if (body.length > maxBody) {
+    body = `${body.slice(0, maxBody)}\n\n…(notes truncated for email — use Print for the full MOM)`;
+  }
+
+  const mailto = `mailto:${recipients.join(",")}`
+    + `?subject=${encodeURIComponent(subject)}`
+    + `&body=${encodeURIComponent(body)}`;
+
+  const opener = window.open(mailto, "_blank");
+  if (!opener) {
+    window.location.href = mailto;
+  }
 }
 
 /** Create/edit Type select order (matches index.html). */
@@ -7584,6 +7856,7 @@ function openTicketEditor(sheetRow, options = {}) {
   populateTicketEditApprovalNote(ticket);
   syncTicketEditFocusToggle(ticket);
   syncTicketDeleteButtonForActiveEdit();
+  syncMomEditActionsVisibility();
 
   ticketEditModal.hidden = false;
   document.body.classList.add("modal-open");
@@ -7618,6 +7891,8 @@ function closeTicketEditor() {
     ticketEditApprovalNote.textContent = "";
   }
   if (addSubtaskFromEditButton) addSubtaskFromEditButton.hidden = true;
+  if (printMomEditButton) printMomEditButton.hidden = true;
+  if (emailMomEditButton) emailMomEditButton.hidden = true;
   activeEditTicket = null;
   activeEditForceOutsideHours = false;
   setRecurrenceFormState("ticketEdit", null);
@@ -8786,6 +9061,8 @@ function setTicketEditBusyState({ saving = false, deleting = false } = {}) {
   if (cancelTicketEditButton) cancelTicketEditButton.disabled = busy;
   if (closeTicketEditButton) closeTicketEditButton.disabled = busy;
   if (addSubtaskFromEditButton) addSubtaskFromEditButton.disabled = busy;
+  if (printMomEditButton) printMomEditButton.disabled = busy;
+  if (emailMomEditButton) emailMomEditButton.disabled = busy;
   if (confirmDeleteTicketButton) {
     confirmDeleteTicketButton.disabled = busy;
     confirmDeleteTicketButton.classList.toggle("is-deleting", deleting);
@@ -12601,6 +12878,9 @@ ticketEditForm?.addEventListener("submit", async (event) => {
 closeTicketEditButton?.addEventListener("click", closeTicketEditor);
 cancelTicketEditButton?.addEventListener("click", closeTicketEditor);
 deleteTicketEditButton?.addEventListener("click", requestTicketDelete);
+printMomEditButton?.addEventListener("click", printMomFromEdit);
+emailMomEditButton?.addEventListener("click", emailMomFromEdit);
+ticketEditForm?.elements?.Type?.addEventListener("change", syncMomEditActionsVisibility);
 confirmDeleteTicketButton?.addEventListener("click", executeTicketDelete);
 cancelDeleteTicketButton?.addEventListener("click", closeTicketDeleteConfirm);
 closeTicketDeleteConfirmButton?.addEventListener("click", closeTicketDeleteConfirm);
