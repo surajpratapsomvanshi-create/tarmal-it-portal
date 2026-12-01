@@ -5176,6 +5176,18 @@ function setTicketSavedViewMenuOpen(open) {
   trigger.setAttribute("aria-expanded", open ? "true" : "false");
 }
 
+/** Close all ticket toolbar/row popovers except the one about to open. */
+function closeTicketExclusivePopovers(except = null) {
+  if (except !== "filters") setTicketAdvancedFiltersOpen(false);
+  if (except !== "saved-view-menu") setTicketSavedViewMenuOpen(false);
+  if (except !== "multi-filter" && typeof closeMultiFilterPanels === "function") {
+    closeMultiFilterPanels();
+  }
+  if (except !== "overflow" && typeof closeAllOverflowMenus === "function") {
+    closeAllOverflowMenus();
+  }
+}
+
 function clearActiveTicketSavedView({ announce = true } = {}) {
   resetTicketFilters();
   if (typeof setMyFocusMode === "function") {
@@ -5248,7 +5260,9 @@ function initTicketFilterChrome() {
 
   toggle?.addEventListener("click", (event) => {
     event.stopPropagation();
-    setTicketAdvancedFiltersOpen(Boolean(panel?.hidden));
+    const willOpen = Boolean(panel?.hidden);
+    if (willOpen) closeTicketExclusivePopovers("filters");
+    setTicketAdvancedFiltersOpen(willOpen);
   });
 
   document.addEventListener("click", (event) => {
@@ -5277,6 +5291,9 @@ function initTicketFilterChrome() {
   const viewMenuPanel = document.querySelector("#ticketSavedViewMenuPanel");
   const viewMenu = viewMenuTrigger?.closest(".filter-view-menu");
 
+  savedSelect?.addEventListener("pointerdown", () => {
+    closeTicketExclusivePopovers("saved-view-select");
+  });
   savedSelect?.addEventListener("change", () => {
     const value = cleanText(savedSelect.value);
     if (!value || value === TICKET_SAVED_VIEW_CLEAR_VALUE) {
@@ -5288,7 +5305,9 @@ function initTicketFilterChrome() {
   });
   viewMenuTrigger?.addEventListener("click", (event) => {
     event.stopPropagation();
-    setTicketSavedViewMenuOpen(Boolean(viewMenuPanel?.hidden));
+    const willOpen = Boolean(viewMenuPanel?.hidden);
+    if (willOpen) closeTicketExclusivePopovers("saved-view-menu");
+    setTicketSavedViewMenuOpen(willOpen);
   });
   document.addEventListener("click", (event) => {
     if (!viewMenuPanel || viewMenuPanel.hidden) return;
@@ -5332,6 +5351,7 @@ function initMultiFilterControls() {
     trigger.addEventListener("click", (event) => {
       event.stopPropagation();
       const willOpen = panel.hidden;
+      if (willOpen) closeTicketExclusivePopovers("multi-filter");
       closeMultiFilterPanels(willOpen ? panel : null);
       panel.hidden = !willOpen;
       if (willOpen) alignMultiFilterPanel(panel);
@@ -10191,6 +10211,7 @@ function positionOverflowMenuPanel(trigger, panel) {
 
 function openOverflowMenu(root) {
   if (!root) return;
+  closeTicketExclusivePopovers("overflow");
   if (openOverflowMenuRoot && openOverflowMenuRoot !== root) closeOverflowMenu(openOverflowMenuRoot);
   const trigger = root.querySelector(".overflow-menu-trigger");
   const panel = root.querySelector(".overflow-menu-panel");
