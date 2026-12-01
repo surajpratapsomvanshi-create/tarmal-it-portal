@@ -3751,6 +3751,15 @@ function collectMomDetailsFromEditForm() {
   const notes = readTicketNotesEditor(ticketEditNotesEditor);
   syncTicketNotesHiddenInput(ticketEditNotesEditor, ticketEditNotesInput);
   const type = cleanText(formElement?.elements?.Type?.value || activeEditTicket?.Type || "");
+  // Keep note newlines (\n / \r\n) — never cleanText (it collapses whitespace to one line).
+  const notesText = cleanNotesText(
+    notes.text
+    || ticketEditNotesInput?.value
+    || activeEditTicket?.Notes
+    || activeEditTicket?.Remarks
+    || ""
+  );
+  const notesHtml = String(notes.html || activeEditTicket?.NotesHtml || "").trim();
   return {
     Task: cleanText(formElement?.elements?.Task?.value || activeEditTicket?.Task || ""),
     Type: type || "MOM",
@@ -3761,8 +3770,8 @@ function collectMomDetailsFromEditForm() {
     "Start date": canonicalizeTicketDate(formElement?.elements?.["Start date"]?.value || activeEditTicket?.["Start date"] || ""),
     "End date": canonicalizeTicketDate(formElement?.elements?.["End date"]?.value || activeEditTicket?.["End date"] || ""),
     Milestone: canonicalizeTicketDate(formElement?.elements?.Milestone?.value || activeEditTicket?.Milestone || ""),
-    Notes: notes.text || cleanText(ticketEditNotesInput?.value || activeEditTicket?.Notes || ""),
-    NotesHtml: notes.html || cleanText(activeEditTicket?.NotesHtml || "")
+    Notes: notesText,
+    NotesHtml: notesHtml
   };
 }
 
@@ -3770,8 +3779,32 @@ function formatMomFieldDate(value) {
   return formatDate(value) || "—";
 }
 
+/** Plain notes for MOM email/PDF — preserves each ticket line (1. / 2. etc.). */
+function getMomNotesPlainText(details) {
+  const fromNotes = cleanNotesText(details?.Notes || "");
+  if (fromNotes) return fromNotes;
+  const fromHtml = details?.NotesHtml
+    ? htmlFragmentToNotesText(new DOMParser().parseFromString(String(details.NotesHtml), "text/html").body)
+    : "";
+  return cleanNotesText(fromHtml) || "";
+}
+
+/** Render notes as separate lines for PDF (matches ticket editor line breaks). */
+function buildMomNotesHtmlBlock(details) {
+  const plain = getMomNotesPlainText(details);
+  if (!plain) {
+    return `<div class="notes-body">—</div>`;
+  }
+  // Prefer plain text → one <div> per line so numbered items never club.
+  const linesHtml = plain
+    .split("\n")
+    .map((line) => `<div class="notes-line">${escapeHtml(line) || "&nbsp;"}</div>`)
+    .join("");
+  return `<div class="notes-body">${linesHtml}</div>`;
+}
+
 function buildMomPlainSummary(details) {
-  const notes = cleanText(details.Notes) || "—";
+  const notes = getMomNotesPlainText(details) || "—";
   return [
     "Minutes of Meeting (MOM)",
     "",
@@ -3801,10 +3834,7 @@ function buildMomPrintHtml(details) {
     }
   })();
   const title = details.Task ? `MOM — ${details.Task}` : "Minutes of Meeting";
-  const notesHtml = cleanText(details.NotesHtml);
-  const notesBlock = notesHtml
-    ? `<div class="notes-body">${notesHtml}</div>`
-    : `<pre class="notes-pre">${escapeHtml(details.Notes || "—")}</pre>`;
+  const notesBlock = buildMomNotesHtmlBlock(details);
 
   const rows = [
     ["Task", details.Task || "—"],
@@ -3865,15 +3895,21 @@ function buildMomPrintHtml(details) {
     letter-spacing: 0.04em;
     color: #334155;
   }
-  .notes-body, .notes-pre {
+  .notes-body {
     border: 1px solid #cbd5e1;
     border-radius: 6px;
     padding: 12px 14px;
     background: #fff;
-    white-space: pre-wrap;
     word-break: break-word;
   }
-  .notes-pre { margin: 0; font-family: inherit; }
+  .notes-body .notes-line {
+    margin: 0;
+    padding: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    min-height: 1.45em;
+  }
+  .notes-body .notes-line + .notes-line { margin-top: 0.15em; }
   .notes-body img { max-width: 100%; height: auto; }
   .meta-footer { margin-top: 18px; color: #94a3b8; font-size: 10px; }
   .actions { margin-top: 16px; }
