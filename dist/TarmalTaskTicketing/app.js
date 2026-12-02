@@ -975,6 +975,18 @@ function cleanNotesText(value) {
     .trim();
 }
 
+/**
+ * Preserve note/remarks line breaks for display (View popover, MOM Print/Email).
+ * Also split clubbed numbered items ("… approaches. 2. BDL" → two lines).
+ */
+function normalizeNotesDisplayLineBreaks(text) {
+  let next = cleanNotesText(text || "");
+  if (!next) return "";
+  next = next.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  next = next.replace(/([^\n])[ \t]+(?=\d{1,2}\.\s+)/g, "$1\n");
+  return cleanNotesText(next);
+}
+
 const NOTES_STRIKE_TAGS = new Set(["s", "del", "strike"]);
 const NOTES_BLOCK_TAGS = new Set(["div", "p", "li"]);
 
@@ -2342,16 +2354,31 @@ function getTicketScreenshots(ticket) {
 }
 
 function getTicketRemarksText(ticket) {
-  return stripPresentationTag(stripScreenshotMetadata(cleanNotesText(ticket.Remarks || ticket.Notes || "")));
+  return normalizeNotesDisplayLineBreaks(
+    stripPresentationTag(stripScreenshotMetadata(ticket.Remarks || ticket.Notes || ""))
+  );
 }
 
 function renderNotesHtml(ticket) {
-  if (ticket?.NotesHtml) {
-    const { textHtml } = parseNotesHtmlParts(ticket.NotesHtml);
-    if (textHtml) return textHtml;
+  const parts = ticket?.NotesHtml ? parseNotesHtmlParts(ticket.NotesHtml) : { text: "", textHtml: "" };
+  const plain = normalizeNotesDisplayLineBreaks(parts.text || getTicketRemarksText(ticket));
+  const rich = String(parts.textHtml || "").trim();
+  const richHasBreaks = /<br\s*\/?>/i.test(rich);
+  const richHasStrike = /<s[\s>]/i.test(rich);
+
+  // Keep strike + explicit breaks when NotesHtml already has them.
+  if (rich && richHasStrike && richHasBreaks) {
+    return rich.replace(/\n/g, "<br>");
   }
-  const plain = getTicketRemarksText(ticket);
-  return plain ? escapeHtml(plain).replace(/\n/g, "<br>") : "";
+
+  // Prefer plain text → <br> so View / popover / cards match saved note lines.
+  if (plain) {
+    return escapeHtml(plain).replace(/\n/g, "<br>");
+  }
+  if (rich) {
+    return rich.replace(/\n/g, "<br>");
+  }
+  return "";
 }
 
 function getTicketRemarksRichHtml(ticket) {
@@ -3762,17 +3789,9 @@ function resolveEmailForPersonName(name) {
   return "";
 }
 
-/**
- * Keep ticket note line breaks for MOM Print/Email.
- * Also split clubbed numbered items ("… approaches. 2. BDL" → two lines).
- */
+/** MOM Print/Email — same line-break rules as remarks View. */
 function normalizeMomNotesLineBreaks(text) {
-  let next = cleanNotesText(text || "");
-  if (!next) return "";
-  next = next.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  // Numbered list items clubbed on one line → own line each.
-  next = next.replace(/([^\n])[ \t]+(?=\d{1,2}\.\s+)/g, "$1\n");
-  return cleanNotesText(next);
+  return normalizeNotesDisplayLineBreaks(text);
 }
 
 function collectMomDetailsFromEditForm() {

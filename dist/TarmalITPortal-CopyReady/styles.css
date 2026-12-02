@@ -3879,11 +3879,18 @@ body:not(.sidebar-collapsed) .ribbon-low-stock-slot {
 }
 
 .remarks-popover-body {
-  white-space: normal;
+  white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
   color: var(--ink);
   user-select: text;
+}
+
+.remarks-popover-body .notes-line,
+.ticket-remarks-html .notes-line {
+  display: block;
+  white-space: pre-wrap;
+  min-height: 1.35em;
 }
 
 .remarks-popover-body a {
