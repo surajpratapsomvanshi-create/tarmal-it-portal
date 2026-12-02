@@ -6805,14 +6805,15 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 #ticketTable.ticket-table-show-completed th.remarks-col {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 4;
   overflow: visible;
   text-overflow: clip;
   white-space: nowrap;
   word-break: normal;
   overflow-wrap: normal;
   min-width: 12.5rem;
-  background: var(--soft);
+  background: #fafbfc;
+  background-color: #fafbfc;
   color: var(--muted);
   line-height: 1.2;
   vertical-align: middle;
@@ -6964,6 +6965,39 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 .ticket-table {
   width: 100%;
   max-width: 100%;
+}
+
+/*
+ * Sticky thead + border-collapse:collapse lets milestone-today (#7f1d1d)
+ * paint a 1–2px red rule at the top of the scrollport (under filters) when
+ * scrolling up. Separate borders + an opaque top shield stop that bleed
+ * without changing the dark-red row styling itself.
+ */
+#ticketTable.ticket-table,
+#projectTable.ticket-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+#ticketTable.ticket-table thead th,
+#projectTable.ticket-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background-color: #fafbfc;
+  background-clip: padding-box;
+}
+
+#ticketTable.ticket-table thead th::before,
+#projectTable.ticket-table thead th::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 4px;
+  background-color: #fafbfc;
+  pointer-events: none;
 }
 
 .ticket-table .task-col {
@@ -7167,11 +7201,12 @@ body.view-focus #projectTable th.remarks-col,
 body.view-focus #ticketTable.ticket-table-show-completed th.remarks-col {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 4;
   overflow: visible;
   text-overflow: clip;
   white-space: nowrap;
-  background: var(--soft);
+  background: #fafbfc;
+  background-color: #fafbfc;
   color: var(--muted);
 }
 
