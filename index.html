@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=258">
+    <link rel="stylesheet" href="./styles.css?v=259">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=277" defer></script>
+    <script src="./app.js?v=278" defer></script>
     <script src="./assets.js?v=46" defer></script>
     <script src="./documents.js?v=13" defer></script>
     <script src="./procurement.js?v=7" defer></script>
@@ -1500,16 +1500,25 @@
               </label>
               <label class="field">
                 <span>Milestone</span>
-                <input name="Milestone" type="date">
+                <span class="date-field-with-today">
+                  <input name="Milestone" type="date">
+                  <button class="date-today-button" type="button" data-date-today-field="Milestone" title="Set Milestone to today">Today</button>
+                </span>
               </label>
 
               <label class="field">
                 <span>Start Date</span>
-                <input name="Start date" type="date" required>
+                <span class="date-field-with-today">
+                  <input name="Start date" type="date" required>
+                  <button class="date-today-button" type="button" data-date-today-field="Start date" title="Set Start Date to today">Today</button>
+                </span>
               </label>
               <label class="field">
                 <span>End Date</span>
-                <input name="End date" type="date">
+                <span class="date-field-with-today">
+                  <input name="End date" type="date">
+                  <button class="date-today-button" type="button" data-date-today-field="End date" title="Set End Date to today">Today</button>
+                </span>
               </label>
 
               <div class="field field-span-all recurrence-form-field">
@@ -1687,16 +1696,25 @@
 
               <label class="field">
                 <span>Start Date</span>
-                <input name="Start date" type="date" required>
+                <span class="date-field-with-today">
+                  <input name="Start date" type="date" required>
+                  <button class="date-today-button" type="button" data-date-today-field="Start date" title="Set Start Date to today">Today</button>
+                </span>
               </label>
               <label class="field">
                 <span>End Date</span>
-                <input name="End date" type="date">
+                <span class="date-field-with-today">
+                  <input name="End date" type="date">
+                  <button class="date-today-button" type="button" data-date-today-field="End date" title="Set End Date to today">Today</button>
+                </span>
               </label>
 
               <label class="field">
                 <span>Milestone</span>
-                <input name="Milestone" type="date">
+                <span class="date-field-with-today">
+                  <input name="Milestone" type="date">
+                  <button class="date-today-button" type="button" data-date-today-field="Milestone" title="Set Milestone to today">Today</button>
+                </span>
               </label>
 
               <div class="field field-span-all recurrence-form-field">

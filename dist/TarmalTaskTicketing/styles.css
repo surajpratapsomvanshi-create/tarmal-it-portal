@@ -3482,6 +3482,39 @@ body:not(.sidebar-collapsed) .ribbon-low-stock-slot {
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
+.date-field-with-today {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.date-field-with-today input[type="date"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.date-today-button {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: #f8fafc;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.date-today-button:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: #eff6ff;
+}
+
 .field textarea {
   resize: vertical;
 }

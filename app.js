@@ -241,6 +241,8 @@ const screenshotPreviewNotice = document.querySelector("#screenshotPreviewNotice
 
 let screenshotPreviewState = { urls: [], index: 0, title: "", eyebrow: "Attachment" };
 let activeEditTicket = null;
+/** Edit-form fields the user changed this session — block populate/rebind from wiping them. */
+let ticketEditDirtyFields = new Set();
 /** Sticky for this edit session — keeps checkbox checked across Status change syncs. */
 let activeEditForceOutsideHours = false;
 /** Sheet rows currently shown in the outside-hours ticket list (for edit-checkbox prefill). */
@@ -4997,7 +4999,10 @@ function applySurajTicketCreateDefaults({ force = false } = {}) {
   }
   if (force || !ticketCreateMilestoneTouched) {
     const milestoneField = form.elements.Milestone;
-    if (milestoneField) milestoneField.value = getTodayDateValue();
+    if (milestoneField) {
+      milestoneField.value = getTodayDateValue();
+      // Do not mark touched — Suraj default should still yield if the user picks another date.
+    }
   }
   surajCreateDefaultsActive = true;
 }
@@ -6950,9 +6955,7 @@ function onTicketStatusChangeForEndDate(event) {
     forceOutsideHours: formKind === "edit" && activeEditForceOutsideHours
   });
   if (statusClass(statusField.value) !== "status-completed") return;
-  const endDateField = formElement?.elements?.["End date"];
-  if (!endDateField) return;
-  endDateField.value = getTodayDateValue();
+  setTicketFormDateToToday(formElement, "End date");
 }
 
 function isTicketOverdue(ticket) {
@@ -7517,11 +7520,92 @@ function toInputDateValue(value) {
   return `${year}-${month}-${day}`;
 }
 
-function setDateFieldValue(formElement, fieldName, value) {
-  const field = formElement.elements[fieldName];
+function clearTicketEditDirtyState() {
+  ticketEditDirtyFields = new Set();
+}
+
+function markTicketEditFieldDirty(fieldName) {
+  const key = String(fieldName || "").trim();
+  if (!key) return;
+  ticketEditDirtyFields.add(key);
+}
+
+function isTicketEditFieldDirty(fieldName) {
+  return ticketEditDirtyFields.has(String(fieldName || "").trim());
+}
+
+function syncActiveEditTicketDateField(fieldName, value) {
+  if (!activeEditTicket) return;
+  const key = String(fieldName || "").trim();
+  if (!key) return;
+  activeEditTicket = {
+    ...activeEditTicket,
+    [key]: canonicalizeTicketDate(value) || ""
+  };
+}
+
+function setDateFieldValue(formElement, fieldName, value, options = {}) {
+  const field = formElement?.elements?.[fieldName];
   if (!field) return;
+  // Keep unsaved edit-form date edits (Today button / picker) across rebinds.
+  if (
+    options.respectDirty !== false
+    && formElement === ticketEditForm
+    && isTicketEditFieldDirty(fieldName)
+  ) {
+    return;
+  }
   const inputValue = toInputDateValue(value);
   field.value = inputValue;
+}
+
+/** Set a create/edit date input to today and keep draft/dirty state in sync. */
+function setTicketFormDateToToday(formElement, fieldName) {
+  if (!formElement || !fieldName) return false;
+  const field = formElement.elements?.[fieldName];
+  if (!field) return false;
+  const today = getTodayDateValue();
+  field.value = today;
+  if (formElement === ticketEditForm) {
+    markTicketEditFieldDirty(fieldName);
+    syncActiveEditTicketDateField(fieldName, today);
+  } else if (formElement === form && fieldName === "Milestone") {
+    ticketCreateMilestoneTouched = true;
+  }
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}
+
+function bindTicketFormDateTodayButtons(root = document) {
+  if (!root?.querySelectorAll) return;
+  root.querySelectorAll("[data-date-today-field]").forEach((button) => {
+    if (button.dataset.todayBound === "1") return;
+    button.dataset.todayBound = "1";
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const fieldName = button.getAttribute("data-date-today-field") || "";
+      const formElement = button.closest("form");
+      if (!formElement || !fieldName) return;
+      setTicketFormDateToToday(formElement, fieldName);
+    });
+  });
+}
+
+function bindTicketEditDateDirtyTracking() {
+  if (!ticketEditForm) return;
+  ["Start date", "End date", "Milestone"].forEach((fieldName) => {
+    const field = ticketEditForm.elements?.[fieldName];
+    if (!field || field.dataset.dirtyBound === "1") return;
+    field.dataset.dirtyBound = "1";
+    const markDirty = () => {
+      markTicketEditFieldDirty(fieldName);
+      syncActiveEditTicketDateField(fieldName, field.value);
+    };
+    field.addEventListener("input", markDirty);
+    field.addEventListener("change", markDirty);
+  });
 }
 
 function findTicketBySheetRow(sheetRow) {
@@ -7911,12 +7995,31 @@ function openTicketEditor(sheetRow, options = {}) {
   activeEditForceOutsideHours = forceOutsideHours;
 
   // Retain TaskAudit closedOn from merge so outside-hours checkbox can clock-check.
+  // Fresh open clears dirty; re-open of the same ticket while dirty keeps date edits.
+  const sameTicketOpen = Boolean(
+    ticketEditModal
+    && !ticketEditModal.hidden
+    && activeEditTicket
+    && ticketsMatchIdentity(activeEditTicket, ticket)
+  );
+  const preserveDirtyDates = sameTicketOpen && ticketEditDirtyFields.size > 0;
+  if (!preserveDirtyDates) clearTicketEditDirtyState();
+
   activeEditTicket = repairTicketRecurrenceForEdit({
     ...ticket,
     closedOn: ticket.closedOn || ticket["Closed On"] || "",
     "Closed On": ticket.closedOn || ticket["Closed On"] || "",
     "Outside Hours": normalizeOutsideHoursFlag(ticket["Outside Hours"] || ticket.outsideHours)
   });
+  if (preserveDirtyDates) {
+    ["Start date", "End date", "Milestone"].forEach((fieldName) => {
+      if (!isTicketEditFieldDirty(fieldName)) return;
+      const liveValue = ticketEditForm?.elements?.[fieldName]?.value;
+      if (liveValue != null) {
+        activeEditTicket[fieldName] = canonicalizeTicketDate(liveValue) || "";
+      }
+    });
+  }
   resetTicketDeleteUi();
   resetTicketEditRaisedByTracking();
   if (ticketEditSheetRow) {
@@ -7988,6 +8091,7 @@ function closeTicketEditor() {
   if (emailMomEditButton) emailMomEditButton.hidden = true;
   activeEditTicket = null;
   activeEditForceOutsideHours = false;
+  clearTicketEditDirtyState();
   setRecurrenceFormState("ticketEdit", null);
   resetTicketDeleteUi();
   resetTicketEditSaveUi();
@@ -9446,6 +9550,17 @@ function milestoneActionKey(ticketOrRow) {
   return row ? `row:${row}` : `row:${ticketOrRow}`;
 }
 
+function syncOpenTicketEditorMilestone(ticket, nextMilestone) {
+  if (!ticketEditModal || ticketEditModal.hidden || !ticketEditForm || !activeEditTicket) return;
+  if (!ticketsMatchIdentity(activeEditTicket, ticket)
+    && Number(activeEditTicket.sheetRow) !== Number(ticket.sheetRow)) {
+    return;
+  }
+  setDateFieldValue(ticketEditForm, "Milestone", nextMilestone, { respectDirty: false });
+  markTicketEditFieldDirty("Milestone");
+  syncActiveEditTicketDateField("Milestone", nextMilestone);
+}
+
 async function setTicketMilestoneFromAction(sheetRow) {
   if (!canEditTickets()) {
     alert("You do not have permission to edit tickets.");
@@ -9465,6 +9580,17 @@ async function setTicketMilestoneFromAction(sheetRow) {
   const nextMilestone = isMilestoneToday(ticket) ? getNextMilestoneAdvanceDateValue() : getTodayDateValue();
   const label = milestoneAdvanceTargetLabel(nextMilestone);
 
+  const assertLocalMilestone = (baseTicket = ticket) => {
+    updateLocalTicket(normalizeTicket({
+      ...baseTicket,
+      sheetRow: Number(baseTicket.sheetRow) || Number(ticket.sheetRow) || 0,
+      Milestone: nextMilestone,
+      pendingSheetSync: Date.now(),
+      pendingFields: ["Milestone"]
+    }), { pendingFields: ["Milestone"] });
+    syncOpenTicketEditorMilestone(baseTicket, nextMilestone);
+  };
+
   try {
     let updatedTicket = normalizeTicket({
       ...ticket,
@@ -9474,7 +9600,7 @@ async function setTicketMilestoneFromAction(sheetRow) {
     });
 
     // Save locally first so the Milestone column updates immediately.
-    updateLocalTicket(updatedTicket, { pendingFields: ["Milestone"] });
+    assertLocalMilestone(updatedTicket);
     renderTickets();
     setStatus("", `Setting milestone to ${label}...`);
 
@@ -9491,37 +9617,29 @@ async function setTicketMilestoneFromAction(sheetRow) {
         pendingSheetSync: Date.now(),
         pendingFields: ["Milestone"]
       });
-      updateLocalTicket(updatedTicket, { pendingFields: ["Milestone"] });
+      assertLocalMilestone(updatedTicket);
       renderTickets();
     }
 
-    const result = await sendTicketUpdateToSheet({
+    await sendTicketUpdateToSheet({
       ...updatedTicket,
       ...rowIdentityFields(updatedTicket, ticket),
       Milestone: nextMilestone,
       pendingFields: ["Milestone"]
     });
 
+    // Always re-assert local Milestone + pending after ack. Ack/merge races can
+    // briefly echo an older sheet value; keep today until a GET confirms it.
     const saved = findTicketBySheetRow(updatedTicket.sheetRow)
       || findTicketByIdentity(updatedTicket.Task, updatedTicket.Owner);
-    const savedMilestone = toInputDateValue(saved?.Milestone);
-    if (savedMilestone !== nextMilestone) {
-      // Keep Milestone pending until a sheet GET confirms — datesPersisted alone is not enough
-      // (a concurrent stale refresh can still race).
-      updateLocalTicket(normalizeTicket({
-        ...(saved || updatedTicket),
-        sheetRow: updatedTicket.sheetRow,
-        Milestone: nextMilestone,
-        pendingSheetSync: Date.now(),
-        pendingFields: ["Milestone"]
-      }), { pendingFields: ["Milestone"] });
-    }
+    assertLocalMilestone(saved || updatedTicket);
 
     setStatus("online", `Milestone set to ${label} (${formatDate(nextMilestone)})`);
     renderTickets();
   } catch (error) {
     setStatus("error", error?.message || "Saved locally, but milestone sync failed");
     console.error(error);
+    assertLocalMilestone(findTicketBySheetRow(ticket.sheetRow) || ticket);
     renderTickets();
   } finally {
     milestoneActionInFlight.delete(actionKey);
@@ -13394,6 +13512,8 @@ document.querySelector("#ticketEditOutsideHoursToggle")?.addEventListener("chang
 if (form?.elements["Start date"]) {
 form.elements["Start date"].valueAsDate = new Date();
 }
+bindTicketFormDateTodayButtons(document);
+bindTicketEditDateDirtyTracking();
 initTicketNotesEditor(ticketNotesEditor, ticketNotesInput);
 initTicketNotesEditor(ticketEditNotesEditor, ticketEditNotesInput);
 initTicketFormOwnerSelect();
