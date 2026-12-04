@@ -17,7 +17,10 @@ const ticketSubmitProgressFill = document.querySelector("#ticketSubmitProgressFi
 const DEFAULT_TICKET_OWNERS = ["Suraj", "Sushil", "Dishon"];
 const DEFAULT_TICKET_SORT = "milestone-open-desc";
 const CLEARED_TICKET_SORT = "recent";
+/** Soft TTL for legacy pending without field list. Explicit pendingFields do not expire by TTL. */
 const PENDING_SYNC_TTL_MS = 180000;
+/** Keep Milestone/date pending edits until the sheet GET matches — do not TTL-drop them. */
+const PENDING_FIELD_SYNC_MAX_MS = 30 * 60 * 1000;
 const UNSYNCED_LOCAL_RETENTION_MS = 600000;
 const SOFT_DELETED_STATUS = "Deleted";
 const BUSY_RETRY_ATTEMPTS = 8;
@@ -243,6 +246,8 @@ let screenshotPreviewState = { urls: [], index: 0, title: "", eyebrow: "Attachme
 let activeEditTicket = null;
 /** Edit-form fields the user changed this session — block populate/rebind from wiping them. */
 let ticketEditDirtyFields = new Set();
+/** Snapshot of dates when the editor opened — restored on Cancel if Today was stamped locally. */
+let activeEditOriginalDates = null;
 /** Sticky for this edit session — keeps checkbox checked across Status change syncs. */
 let activeEditForceOutsideHours = false;
 /** Sheet rows currently shown in the outside-hours ticket list (for edit-checkbox prefill). */
@@ -1972,6 +1977,109 @@ function mergeRemoteTicketsWithLocal(remoteTickets) {
   return merged;
 }
 
+/**
+ * Refresh fetch is slow. A Milestone Today / edit save can land in localStorage AFTER
+ * mergeRemoteTicketsWithLocal already snapshot local state — writeTickets would then
+ * clobber the newer pending Milestone. Re-read live locals and re-apply newer pending.
+ */
+function reapplyNewerLocalPendingEdits(mergedTickets) {
+  const merged = Array.isArray(mergedTickets) ? mergedTickets : [];
+  const liveTickets = readTickets();
+  if (!liveTickets.length) return merged;
+
+  const liveByRow = new Map();
+  const liveById = new Map();
+  liveTickets.forEach((ticket) => {
+    const row = Number(ticket.sheetRow);
+    if (row) liveByRow.set(row, ticket);
+    const id = ticketStableId(ticket);
+    if (id) liveById.set(id, ticket);
+  });
+
+  const now = Date.now();
+  return merged.map((mergedTicket) => {
+    const row = Number(mergedTicket.sheetRow);
+    const id = ticketStableId(mergedTicket);
+    const live = (id && liveById.get(id)) || (row && liveByRow.get(row)) || null;
+    if (!live) return mergedTicket;
+
+    const livePending = Number(live.pendingSheetSync) || 0;
+    const mergedPending = Number(mergedTicket.pendingSheetSync) || 0;
+    if (!(livePending > 0 && livePending > mergedPending)) return mergedTicket;
+
+    const explicit = Array.isArray(live.pendingFields) && live.pendingFields.length > 0;
+    const ageLimit = explicit ? PENDING_FIELD_SYNC_MAX_MS : PENDING_SYNC_TTL_MS;
+    if (now - livePending >= ageLimit) return mergedTicket;
+
+    const remaining = stillPendingTicketFields(
+      live,
+      mergedTicket,
+      explicit ? normalizePendingFieldsList(live.pendingFields) : null
+    );
+    if (!remaining.length) return mergedTicket;
+
+    const preserveFields = {};
+    remaining.forEach((field) => {
+      if (field === "Priority") {
+        preserveFields.Priority = normalizePriority(live.Priority);
+        return;
+      }
+      if (field === "parentSheetRow") {
+        preserveFields.parentSheetRow = live.parentSheetRow;
+        return;
+      }
+      preserveFields[field] = live[field];
+    });
+    if (remaining.includes("Notes")) preserveFields.Remarks = live.Remarks || live.Notes;
+
+    return normalizeTicket({
+      ...mergedTicket,
+      ...preserveFields,
+      ticketId: ticketStableId(live) || ticketStableId(mergedTicket),
+      pendingSheetSync: livePending,
+      pendingFields: remaining
+    });
+  });
+}
+
+/** While Edit Ticket is open with dirty dates, treat those as live pending so refresh cannot wipe them. */
+function stampOpenEditDirtyDatesOntoLiveTickets() {
+  if (!ticketEditModal || ticketEditModal.hidden || !activeEditTicket || !ticketEditDirtyFields.size) {
+    return;
+  }
+  if (!ticketEditDirtyFields.has("Milestone")
+    && !ticketEditDirtyFields.has("Start date")
+    && !ticketEditDirtyFields.has("End date")) {
+    return;
+  }
+
+  const sheetRow = Number(activeEditTicket.sheetRow) || Number(ticketEditSheetRow?.value) || 0;
+  const patch = {
+    ...activeEditTicket,
+    sheetRow,
+    pendingSheetSync: Date.now(),
+    pendingFields: normalizePendingFieldsList([
+      ...(activeEditTicket.pendingFields || []),
+      ...[...ticketEditDirtyFields].filter((field) =>
+        field === "Milestone" || field === "Start date" || field === "End date"
+      )
+    ])
+  };
+  ["Start date", "End date", "Milestone"].forEach((fieldName) => {
+    if (!isTicketEditFieldDirty(fieldName)) return;
+    const liveValue = ticketEditForm?.elements?.[fieldName]?.value;
+    patch[fieldName] = canonicalizeTicketDate(liveValue || activeEditTicket[fieldName] || "") || "";
+  });
+  try {
+    updateLocalTicket(normalizeTicket(patch), {
+      allowCreate: false,
+      pendingFields: patch.pendingFields
+    });
+  } catch (error) {
+    console.warn("Could not stamp open edit dates before refresh.", error);
+  }
+}
+
 const PENDING_SYNC_FIELD_KEYS = [
   "Task",
   "Priority",
@@ -2122,11 +2230,15 @@ function mergeTicketFromSheet(remoteTicket, index, localBySheetRow = null, local
   );
 
   const pending = Number(local?.pendingSheetSync) || 0;
-  const isRecentPending = pending > 0 && (Date.now() - pending < PENDING_SYNC_TTL_MS);
+  const rawPendingFields = local?.pendingFields;
+  const hasExplicitPendingFields = Array.isArray(rawPendingFields) && rawPendingFields.length > 0;
+  // Explicit pendingFields (e.g. Milestone from the M/Today action) stay protected until the
+  // sheet GET matches — a short TTL was letting concurrent refreshes snap dates back.
+  const pendingAgeLimit = hasExplicitPendingFields ? PENDING_FIELD_SYNC_MAX_MS : PENDING_SYNC_TTL_MS;
+  const isRecentPending = pending > 0 && (Date.now() - pending < pendingAgeLimit);
   // Per-field pending: only keep local values that still differ from remote for fields
   // this client actually edited. Matching fields take remote so a Notes/Bhanu mismatch
   // cannot resurrect a stale Milestone/Status/Owner forever.
-  const rawPendingFields = local?.pendingFields;
   const remainingPendingFields = (Boolean(local) && isRecentPending)
     ? stillPendingTicketFields(
       local,
@@ -7569,6 +7681,9 @@ function setTicketFormDateToToday(formElement, fieldName) {
   if (formElement === ticketEditForm) {
     markTicketEditFieldDirty(fieldName);
     syncActiveEditTicketDateField(fieldName, today);
+    // Stamp pending locally so an in-flight sheet refresh cannot snap the table
+    // (and a later re-open) back while the modal is still open.
+    stampOpenEditDirtyDatesOntoLiveTickets();
   } else if (formElement === form && fieldName === "Milestone") {
     ticketCreateMilestoneTouched = true;
   }
@@ -8003,7 +8118,14 @@ function openTicketEditor(sheetRow, options = {}) {
     && ticketsMatchIdentity(activeEditTicket, ticket)
   );
   const preserveDirtyDates = sameTicketOpen && ticketEditDirtyFields.size > 0;
-  if (!preserveDirtyDates) clearTicketEditDirtyState();
+  if (!preserveDirtyDates) {
+    clearTicketEditDirtyState();
+    activeEditOriginalDates = {
+      "Start date": canonicalizeTicketDate(ticket["Start date"]) || "",
+      "End date": canonicalizeTicketDate(ticket["End date"]) || "",
+      Milestone: canonicalizeTicketDate(ticket.Milestone) || ""
+    };
+  }
 
   activeEditTicket = repairTicketRecurrenceForEdit({
     ...ticket,
@@ -8071,10 +8193,42 @@ function openTicketEditor(sheetRow, options = {}) {
   maybeAutofillRaisedByFromTask("edit");
 }
 
+function restoreActiveEditOriginalDatesOnCancel() {
+  if (!activeEditTicket || !activeEditOriginalDates || !ticketEditDirtyFields.size) return;
+  const sheetRow = Number(activeEditTicket.sheetRow) || Number(ticketEditSheetRow?.value) || 0;
+  if (!sheetRow && !ticketStableId(activeEditTicket)) return;
+  const live = findTicketBySheetRow(sheetRow)
+    || findTicketByIdentity(activeEditTicket.Task, activeEditTicket.Owner);
+  if (!live) return;
+  const pendingWithoutDates = normalizePendingFieldsList(
+    (live.pendingFields || []).filter((field) =>
+      field !== "Milestone" && field !== "Start date" && field !== "End date"
+    )
+  );
+  try {
+    updateLocalTicket(normalizeTicket({
+      ...live,
+      "Start date": activeEditOriginalDates["Start date"],
+      "End date": activeEditOriginalDates["End date"],
+      Milestone: activeEditOriginalDates.Milestone,
+      pendingSheetSync: pendingWithoutDates.length ? (live.pendingSheetSync || Date.now()) : 0,
+      pendingFields: pendingWithoutDates
+    }), {
+      allowCreate: false,
+      clearPendingSync: pendingWithoutDates.length === 0,
+      pendingFields: pendingWithoutDates
+    });
+  } catch (error) {
+    console.warn("Could not restore original dates on cancel.", error);
+  }
+}
+
 function closeTicketEditor() {
   if (!ticketEditModal) return;
   if (ticketEditSubmitInFlight || ticketEditDeleteInFlight) return;
   closeTicketDeleteConfirm();
+  // Discard optimistic date stamps from Today clicks when the user cancels.
+  restoreActiveEditOriginalDatesOnCancel();
   ticketEditModal.hidden = true;
   document.body.classList.remove("modal-open");
   ticketEditForm?.reset();
@@ -8090,11 +8244,13 @@ function closeTicketEditor() {
   if (printMomEditButton) printMomEditButton.hidden = true;
   if (emailMomEditButton) emailMomEditButton.hidden = true;
   activeEditTicket = null;
+  activeEditOriginalDates = null;
   activeEditForceOutsideHours = false;
   clearTicketEditDirtyState();
   setRecurrenceFormState("ticketEdit", null);
   resetTicketDeleteUi();
   resetTicketEditSaveUi();
+  renderTickets({ activeOnly: true });
 }
 
 function ticketFromEditForm() {
@@ -8796,8 +8952,20 @@ function ticketSaveAppearsOnSheet(expected, remote) {
 
   const expectedRow = Number(expected.sheetRow) || 0;
   const remoteRow = Number(remote.sheetRow) || 0;
-  // Same sheet row + identity/status is strong enough after an ambiguous POST
-  // (HTML timeout pages often arrive after the write already succeeded).
+  // Same sheet row is necessary but not sufficient when we explicitly changed dates —
+  // a timeout after a failed/partial write used to look "saved" while Milestone stayed old.
+  const expectedMilestone = canonicalizeTicketDate(expected.Milestone || "");
+  const expectedStart = canonicalizeTicketDate(expected["Start date"] || "");
+  const expectedEnd = canonicalizeTicketDate(expected["End date"] || "");
+  if (expectedMilestone && !ticketDatesMatch(expectedMilestone, remote.Milestone)) {
+    return false;
+  }
+  if (expectedStart && !ticketDatesMatch(expectedStart, remote["Start date"])) {
+    return false;
+  }
+  if (expectedEnd && !ticketDatesMatch(expectedEnd, remote["End date"])) {
+    return false;
+  }
   if (expectedRow >= 2 && expectedRow === remoteRow) {
     return true;
   }
@@ -8809,7 +8977,11 @@ function ticketSaveAppearsOnSheet(expected, remote) {
     const expectedValue = cleanText(expected[field]);
     if (!expectedValue) return;
     compared += 1;
-    if (cleanText(remote[field]) === expectedValue) matched += 1;
+    const remoteValue = cleanText(remote[field]);
+    const datesMatch = (field === "Milestone" || field === "Start date" || field === "End date")
+      ? ticketDatesMatch(expected[field], remote[field])
+      : remoteValue === expectedValue;
+    if (datesMatch) matched += 1;
   });
 
   // Lite compact refresh omits Notes — never fail reconcile on missing notes.
@@ -9581,13 +9753,28 @@ async function setTicketMilestoneFromAction(sheetRow) {
   const label = milestoneAdvanceTargetLabel(nextMilestone);
 
   const assertLocalMilestone = (baseTicket = ticket) => {
+    const live = findTicketBySheetRow(Number(baseTicket.sheetRow) || Number(ticket.sheetRow) || 0)
+      || findTicketByIdentity(baseTicket.Task || ticket.Task, baseTicket.Owner || ticket.Owner)
+      || baseTicket;
     updateLocalTicket(normalizeTicket({
+      ...live,
       ...baseTicket,
-      sheetRow: Number(baseTicket.sheetRow) || Number(ticket.sheetRow) || 0,
+      sheetRow: Number(baseTicket.sheetRow) || Number(ticket.sheetRow) || Number(live.sheetRow) || 0,
+      ticketId: ticketStableId(baseTicket) || ticketStableId(live) || ticketStableId(ticket),
       Milestone: nextMilestone,
       pendingSheetSync: Date.now(),
-      pendingFields: ["Milestone"]
-    }), { pendingFields: ["Milestone"] });
+      pendingFields: normalizePendingFieldsList([
+        ...(live.pendingFields || []),
+        ...(baseTicket.pendingFields || []),
+        "Milestone"
+      ])
+    }), {
+      pendingFields: normalizePendingFieldsList([
+        ...(live.pendingFields || []),
+        ...(baseTicket.pendingFields || []),
+        "Milestone"
+      ])
+    });
     syncOpenTicketEditorMilestone(baseTicket, nextMilestone);
   };
 
@@ -9621,12 +9808,31 @@ async function setTicketMilestoneFromAction(sheetRow) {
       renderTickets();
     }
 
-    await sendTicketUpdateToSheet({
+    const syncPayload = {
       ...updatedTicket,
       ...rowIdentityFields(updatedTicket, ticket),
       Milestone: nextMilestone,
       pendingFields: ["Milestone"]
-    });
+    };
+
+    let result = await sendTicketUpdateToSheet(syncPayload);
+
+    // If the sheet ack says dates did not persist (or reconcile saw the old Milestone),
+    // retry once — parent SAP rows with heavy remarks often hit ambiguous/timeout replies.
+    const sheetStillOld = result?.datesPersisted === false
+      || (result?.milestone && !ticketDatesMatch(result.milestone, nextMilestone));
+    if (sheetStillOld) {
+      assertLocalMilestone(updatedTicket);
+      result = await sendTicketUpdateToSheet({
+        ...syncPayload,
+        ...rowIdentityFields(
+          findTicketBySheetRow(updatedTicket.sheetRow) || updatedTicket,
+          ticket
+        ),
+        Milestone: nextMilestone,
+        pendingFields: ["Milestone"]
+      });
+    }
 
     // Always re-assert local Milestone + pending after ack. Ack/merge races can
     // briefly echo an older sheet value; keep today until a GET confirms it.
@@ -9634,12 +9840,19 @@ async function setTicketMilestoneFromAction(sheetRow) {
       || findTicketByIdentity(updatedTicket.Task, updatedTicket.Owner);
     assertLocalMilestone(saved || updatedTicket);
 
-    setStatus("online", `Milestone set to ${label} (${formatDate(nextMilestone)})`);
+    if (result?.datesPersisted === false
+      || (result?.milestone && !ticketDatesMatch(result.milestone, nextMilestone))) {
+      setStatus("warning", `Milestone set locally to ${label} — sheet sync still catching up`);
+      scheduleUnsyncedTicketRetry(2500);
+    } else {
+      setStatus("online", `Milestone set to ${label} (${formatDate(nextMilestone)})`);
+    }
     renderTickets();
   } catch (error) {
     setStatus("error", error?.message || "Saved locally, but milestone sync failed");
     console.error(error);
     assertLocalMilestone(findTicketBySheetRow(ticket.sheetRow) || ticket);
+    scheduleUnsyncedTicketRetry(2500);
     renderTickets();
   } finally {
     milestoneActionInFlight.delete(actionKey);
@@ -12484,14 +12697,28 @@ async function refreshFromSheet(options = {}) {
   if (!options.silent) setStatus("", "Refreshing tickets...");
 
   try {
+    // Capture open-form date edits as pending before the network round-trip returns,
+    // so a slow refresh cannot wipe Milestone Today typed in the Edit modal.
+    stampOpenEditDirtyDatesOntoLiveTickets();
     const remoteTickets = await loadSheetTickets(options);
     reconcileDeletedTicketTombstones(remoteTickets);
     // Milestone rollover is server-only (Apps Script hourly/day job): yesterday → today
     // for open tickets. Do not auto-bump on client load — that mass-overwrote history.
-    const tickets = mergeRemoteTicketsWithLocal(remoteTickets);
+    stampOpenEditDirtyDatesOntoLiveTickets();
+    let tickets = mergeRemoteTicketsWithLocal(remoteTickets);
+    // Re-apply any pending edits that landed while the GET was in flight (M button race).
+    tickets = reapplyNewerLocalPendingEdits(tickets);
     const nextSignature = computeTicketsDataSignature(tickets);
     const dataChanged = nextSignature !== lastRenderedTicketsSignature;
     writeTickets(tickets);
+    // Keep the open editor date inputs on the dirty values after merge/render.
+    if (ticketEditModal && !ticketEditModal.hidden && ticketEditDirtyFields.size) {
+      ["Start date", "End date", "Milestone"].forEach((fieldName) => {
+        if (!isTicketEditFieldDirty(fieldName) || !activeEditTicket) return;
+        setDateFieldValue(ticketEditForm, fieldName, activeEditTicket[fieldName], { respectDirty: false });
+        markTicketEditFieldDirty(fieldName);
+      });
+    }
     if (dataChanged) {
       lastFilterTicketSignature = "";
       lastProjectFilterTicketSignature = "";
@@ -13064,6 +13291,9 @@ ticketEditForm?.addEventListener("submit", async (event) => {
   ticketEditForm.classList.remove("ticket-form-submitting");
   setTicketEditBusyState();
   resetTicketEditSaveUi();
+  // Saved — do not restore pre-edit dates on close.
+  clearTicketEditDirtyState();
+  activeEditOriginalDates = null;
   closeTicketEditor();
   renderTickets({ force: true, activeOnly: true });
   lastPresentationBoardSignature = "";
