@@ -3572,13 +3572,13 @@ function dateInPerformancePeriod(date, periodId = selectedPerformancePeriod) {
   return true;
 }
 
-// Employee Work period relevance: Origin (Start date) OR End date OR Milestone.
+// Employee Work period relevance: Origin (Start date) OR End date only.
+// Milestone alone must NOT put a ticket in Today/period views (planning date ≠ work day).
 // Type ("Daily - *"), closedOn, and createdOn alone do not qualify a ticket.
 function ticketPeriodDateChecks(ticket) {
   return [
     { label: "Origin", date: parseTicketDate(ticket["Start date"]) },
-    { label: "End", date: parseTicketDate(ticket["End date"]) },
-    { label: "Milestone", date: parseTicketDate(ticket.Milestone) }
+    { label: "End", date: parseTicketDate(ticket["End date"]) }
   ];
 }
 
