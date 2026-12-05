@@ -2395,8 +2395,9 @@ const Consumables = {
 
   isLowStock(item) {
     const reorder = Number(item.reorderLevel) || 0;
+    // No alert when reorder is unset/0; alert only when stock is strictly below reorder.
     if (reorder <= 0) return false;
-    return (Number(item.currentStock) || 0) <= reorder;
+    return Number(item.currentStock) < Number(reorder);
   },
 
   lowStockItems(items = null) {
