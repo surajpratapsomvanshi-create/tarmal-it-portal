@@ -2044,7 +2044,7 @@ function reapplyNewerLocalPendingEdits(mergedTickets) {
 
 /** While Edit Ticket is open with dirty dates, treat those as live pending so refresh cannot wipe them. */
 function stampOpenEditDirtyDatesOntoLiveTickets() {
-  if (!ticketEditModal || ticketEditModal.hidden || !activeEditTicket || !ticketEditDirtyFields.size) {
+  if (!isTicketEditModalOpen() || !activeEditTicket || !ticketEditDirtyFields.size) {
     return;
   }
   if (!ticketEditDirtyFields.has("Milestone")
@@ -7646,6 +7646,10 @@ function isTicketEditFieldDirty(fieldName) {
   return ticketEditDirtyFields.has(String(fieldName || "").trim());
 }
 
+function isTicketEditModalOpen() {
+  return Boolean(ticketEditModal && !ticketEditModal.hidden);
+}
+
 function syncActiveEditTicketDateField(fieldName, value) {
   if (!activeEditTicket) return;
   const key = String(fieldName || "").trim();
@@ -7659,11 +7663,22 @@ function syncActiveEditTicketDateField(fieldName, value) {
 function setDateFieldValue(formElement, fieldName, value, options = {}) {
   const field = formElement?.elements?.[fieldName];
   if (!field) return;
+  // While Edit Ticket is open, never overwrite date inputs from ticket store / refresh /
+  // re-open / remarks sync unless this is an explicit user action or a fresh populate.
+  if (
+    formElement === ticketEditForm
+    && isTicketEditModalOpen()
+    && !options.forcePopulate
+    && !options.fromUser
+  ) {
+    return;
+  }
   // Keep unsaved edit-form date edits (Today button / picker) across rebinds.
   if (
     options.respectDirty !== false
     && formElement === ticketEditForm
     && isTicketEditFieldDirty(fieldName)
+    && !options.fromUser
   ) {
     return;
   }
@@ -7677,10 +7692,12 @@ function setTicketFormDateToToday(formElement, fieldName) {
   const field = formElement.elements?.[fieldName];
   if (!field) return false;
   const today = getTodayDateValue();
-  field.value = today;
-  if (formElement === ticketEditForm) {
+  const inputToday = toInputDateValue(today) || today;
+  // Write the visible input and any save-time backing model in one step.
+  setDateFieldValue(formElement, fieldName, inputToday, { fromUser: true, forcePopulate: true });
+  if (formElement === ticketEditForm || formElement?.id === "ticketEditForm") {
     markTicketEditFieldDirty(fieldName);
-    syncActiveEditTicketDateField(fieldName, today);
+    syncActiveEditTicketDateField(fieldName, inputToday);
     // Stamp pending locally so an in-flight sheet refresh cannot snap the table
     // (and a later re-open) back while the modal is still open.
     stampOpenEditDirtyDatesOntoLiveTickets();
@@ -7700,8 +7717,11 @@ function bindTicketFormDateTodayButtons(root = document) {
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
+      event.stopImmediatePropagation();
       const fieldName = button.getAttribute("data-date-today-field") || "";
-      const formElement = button.closest("form");
+      const formElement = button.closest("form")
+        || (isTicketEditModalOpen() ? ticketEditForm : null)
+        || form;
       if (!formElement || !fieldName) return;
       setTicketFormDateToToday(formElement, fieldName);
     });
@@ -8110,22 +8130,39 @@ function openTicketEditor(sheetRow, options = {}) {
   activeEditForceOutsideHours = forceOutsideHours;
 
   // Retain TaskAudit closedOn from merge so outside-hours checkbox can clock-check.
-  // Fresh open clears dirty; re-open of the same ticket while dirty keeps date edits.
+  // Same ticket already open: never re-populate (remarks/refresh/subtask redraws must not
+  // wipe Milestone/Start/End the user is editing — including Today clicks).
   const sameTicketOpen = Boolean(
-    ticketEditModal
-    && !ticketEditModal.hidden
+    isTicketEditModalOpen()
     && activeEditTicket
-    && ticketsMatchIdentity(activeEditTicket, ticket)
+    && (
+      ticketsMatchIdentity(activeEditTicket, ticket)
+      || (Number(activeEditTicket.sheetRow) > 0
+        && Number(activeEditTicket.sheetRow) === Number(ticket.sheetRow))
+    )
   );
-  const preserveDirtyDates = sameTicketOpen && ticketEditDirtyFields.size > 0;
-  if (!preserveDirtyDates) {
-    clearTicketEditDirtyState();
-    activeEditOriginalDates = {
-      "Start date": canonicalizeTicketDate(ticket["Start date"]) || "",
-      "End date": canonicalizeTicketDate(ticket["End date"]) || "",
-      Milestone: canonicalizeTicketDate(ticket.Milestone) || ""
-    };
+  if (sameTicketOpen && !options.forceRepopulate) {
+    // Keep live form dates on the backing model so Save still uses Today edits.
+    let datesDirty = false;
+    ["Start date", "End date", "Milestone"].forEach((fieldName) => {
+      const liveValue = ticketEditForm?.elements?.[fieldName]?.value;
+      if (liveValue == null) return;
+      syncActiveEditTicketDateField(fieldName, liveValue);
+      if (liveValue !== toInputDateValue(activeEditOriginalDates?.[fieldName] || "")) {
+        markTicketEditFieldDirty(fieldName);
+        datesDirty = true;
+      }
+    });
+    if (datesDirty) stampOpenEditDirtyDatesOntoLiveTickets();
+    return;
   }
+
+  clearTicketEditDirtyState();
+  activeEditOriginalDates = {
+    "Start date": canonicalizeTicketDate(ticket["Start date"]) || "",
+    "End date": canonicalizeTicketDate(ticket["End date"]) || "",
+    Milestone: canonicalizeTicketDate(ticket.Milestone) || ""
+  };
 
   activeEditTicket = repairTicketRecurrenceForEdit({
     ...ticket,
@@ -8133,15 +8170,6 @@ function openTicketEditor(sheetRow, options = {}) {
     "Closed On": ticket.closedOn || ticket["Closed On"] || "",
     "Outside Hours": normalizeOutsideHoursFlag(ticket["Outside Hours"] || ticket.outsideHours)
   });
-  if (preserveDirtyDates) {
-    ["Start date", "End date", "Milestone"].forEach((fieldName) => {
-      if (!isTicketEditFieldDirty(fieldName)) return;
-      const liveValue = ticketEditForm?.elements?.[fieldName]?.value;
-      if (liveValue != null) {
-        activeEditTicket[fieldName] = canonicalizeTicketDate(liveValue) || "";
-      }
-    });
-  }
   resetTicketDeleteUi();
   resetTicketEditRaisedByTracking();
   if (ticketEditSheetRow) {
@@ -8166,9 +8194,10 @@ function openTicketEditor(sheetRow, options = {}) {
     originalOwnerCheckbox.checked = isTicketOriginalOwnerBhanu(ticket);
   }
   setTicketNotesEditorContent(ticketEditNotesEditor, ticketEditNotesInput, ticket);
-  setDateFieldValue(ticketEditForm, "Start date", ticket["Start date"]);
-  setDateFieldValue(ticketEditForm, "End date", ticket["End date"]);
-  setDateFieldValue(ticketEditForm, "Milestone", ticket.Milestone);
+  // Fresh open / ticket switch only — forcePopulate bypasses the open-modal store guard.
+  setDateFieldValue(ticketEditForm, "Start date", ticket["Start date"], { forcePopulate: true });
+  setDateFieldValue(ticketEditForm, "End date", ticket["End date"], { forcePopulate: true });
+  setDateFieldValue(ticketEditForm, "Milestone", ticket.Milestone, { forcePopulate: true });
   setRecurrenceFormState("ticketEdit", activeEditTicket);
   populateTicketEditParentContext(ticket);
   populateTicketEditApprovalNote(ticket);
@@ -9723,12 +9752,15 @@ function milestoneActionKey(ticketOrRow) {
 }
 
 function syncOpenTicketEditorMilestone(ticket, nextMilestone) {
-  if (!ticketEditModal || ticketEditModal.hidden || !ticketEditForm || !activeEditTicket) return;
+  if (!isTicketEditModalOpen() || !ticketEditForm || !activeEditTicket) return;
   if (!ticketsMatchIdentity(activeEditTicket, ticket)
     && Number(activeEditTicket.sheetRow) !== Number(ticket.sheetRow)) {
     return;
   }
-  setDateFieldValue(ticketEditForm, "Milestone", nextMilestone, { respectDirty: false });
+  setDateFieldValue(ticketEditForm, "Milestone", nextMilestone, {
+    fromUser: true,
+    forcePopulate: true
+  });
   markTicketEditFieldDirty("Milestone");
   syncActiveEditTicketDateField("Milestone", nextMilestone);
 }
@@ -12711,12 +12743,19 @@ async function refreshFromSheet(options = {}) {
     const nextSignature = computeTicketsDataSignature(tickets);
     const dataChanged = nextSignature !== lastRenderedTicketsSignature;
     writeTickets(tickets);
-    // Keep the open editor date inputs on the dirty values after merge/render.
-    if (ticketEditModal && !ticketEditModal.hidden && ticketEditDirtyFields.size) {
+    // Edit modal owns its date inputs while open. Never re-populate from the merged
+    // store after refresh — only mirror the live form values onto the backing model.
+    if (isTicketEditModalOpen() && activeEditTicket && ticketEditForm) {
       ["Start date", "End date", "Milestone"].forEach((fieldName) => {
-        if (!isTicketEditFieldDirty(fieldName) || !activeEditTicket) return;
-        setDateFieldValue(ticketEditForm, fieldName, activeEditTicket[fieldName], { respectDirty: false });
-        markTicketEditFieldDirty(fieldName);
+        const liveValue = ticketEditForm.elements?.[fieldName]?.value;
+        if (liveValue == null) return;
+        syncActiveEditTicketDateField(fieldName, liveValue);
+        if (
+          isTicketEditFieldDirty(fieldName)
+          || liveValue !== toInputDateValue(activeEditOriginalDates?.[fieldName] || "")
+        ) {
+          markTicketEditFieldDirty(fieldName);
+        }
       });
     }
     if (dataChanged) {
