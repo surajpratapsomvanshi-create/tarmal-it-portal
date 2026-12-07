@@ -1827,6 +1827,50 @@ function sendApprovalEmailIfNeeded_(data, savedTicket, workflow, sheet, sheetRow
   }
 }
 
+/**
+ * Field-scoped update. When the client sends changedFields, only those columns come
+ * from the payload; every other column keeps the current sheet value. A stale full-row
+ * replay (another tab/device, or a retry built before a newer edit) therefore cannot
+ * roll back Milestone/Status/Notes it never changed. No changedFields = full write.
+ */
+function scopeTicketUpdateToChangedFields_(data, oldTicket, existingRow, notesIndex) {
+  var changed = data && data.changedFields;
+  if (!Array.isArray(changed) || !changed.length) return data;
+
+  var wanted = {};
+  for (var i = 0; i < changed.length; i++) {
+    wanted[String(changed[i] || "").trim()] = true;
+  }
+  if (wanted.Remarks) wanted.Notes = true;
+
+  var scoped = Object.assign({}, data);
+  var keepSheetValue = function(field, value) {
+    if (!wanted[field]) scoped[field] = value;
+  };
+  keepSheetValue("Task", oldTicket.Task || "");
+  keepSheetValue("Priority", oldTicket.Priority || "");
+  keepSheetValue("Owner", oldTicket.Owner || "");
+  keepSheetValue("Raised By", oldTicket["Raised By"] || "");
+  keepSheetValue("Status", oldTicket.Status || "");
+  keepSheetValue("Type", oldTicket.Type || "");
+  keepSheetValue("Start date", oldTicket["Start date"] || "");
+  keepSheetValue("End date", oldTicket["End date"] || "");
+  keepSheetValue("Milestone", oldTicket.Milestone || "");
+  keepSheetValue("Bhanu List", oldTicket["Bhanu List"] || "");
+  keepSheetValue("Outside Hours", oldTicket["Outside Hours"] || "");
+  keepSheetValue("parentSheetRow", oldTicket.parentSheetRow || "");
+  keepSheetValue("Recurrence", oldTicket.Recurrence || "");
+  keepSheetValue("RecurrenceNext", oldTicket.RecurrenceNext || "");
+  keepSheetValue("RecurrenceParentId", oldTicket.RecurrenceParentId || "");
+  if (!wanted.Owner) scoped.owner = oldTicket.Owner || "";
+  if (!wanted.Notes) {
+    var rawNotes = notesIndex >= 0 ? String(existingRow[notesIndex] || "") : String(oldTicket.Notes || "");
+    scoped.Notes = rawNotes;
+    scoped.Remarks = rawNotes;
+  }
+  return scoped;
+}
+
 function writeTicketToSheetRow_(sheet, sheetRow, data) {
   const columnMap = ensureTasksColumns_(sheet);
   const sheetInfo = getTasksSheetHeaders_(sheet);
@@ -1855,6 +1899,8 @@ function writeTicketToSheetRow_(sheet, sheetRow, data) {
   } else if (!data.ticketId) {
     data = Object.assign({}, data, { ticketId: createTicketId_() });
   }
+
+  data = scopeTicketUpdateToChangedFields_(data, oldTicket, existingRow, notesIndex);
 
   const oldStatus = oldTicket.Status;
   const prepared = prepareTicketSave_(data, oldTicket);

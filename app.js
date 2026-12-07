@@ -2011,10 +2011,11 @@ function reapplyNewerLocalPendingEdits(mergedTickets) {
     const ageLimit = explicit ? PENDING_FIELD_SYNC_MAX_MS : PENDING_SYNC_TTL_MS;
     if (now - livePending >= ageLimit) return mergedTicket;
 
+    // Same contract as mergeTicketFromSheet: [] means nothing left to protect.
     const remaining = stillPendingTicketFields(
       live,
       mergedTicket,
-      explicit ? normalizePendingFieldsList(live.pendingFields) : null
+      Array.isArray(live.pendingFields) ? normalizePendingFieldsList(live.pendingFields) : null
     );
     if (!remaining.length) return mergedTicket;
 
@@ -2961,6 +2962,12 @@ function buildTicketSheetPayload(ticket, options = {}) {
 
   if (completionTimestampHasTime(ticket.closedOn)) {
     payload.closedOn = cleanText(ticket.closedOn);
+  }
+
+  // Apps Script writes only these columns and keeps the rest from the live sheet row.
+  const changedFields = normalizePendingFieldsList(options.changedFields);
+  if (changedFields.length) {
+    payload.changedFields = changedFields;
   }
 
   // Edits must always send updateTicket + sheetRow. Never omit action — Apps Script
@@ -8721,7 +8728,7 @@ function coalesceSyncValue(...values) {
   return "";
 }
 
-function applyTicketSyncResult(sheetRow, result = {}, expected = {}) {
+function applyTicketSyncResult(sheetRow, result = {}, expected = {}, options = {}) {
   const ticket = findTicketBySheetRow(sheetRow) || (ticketStableId(expected)
     ? getValidTickets().find((entry) => ticketStableId(entry) === ticketStableId(expected))
     : null);
@@ -8729,6 +8736,21 @@ function applyTicketSyncResult(sheetRow, result = {}, expected = {}) {
 
   if (result.conflict || result.stale) {
     setStatus("error", result.error || "Ticket was updated elsewhere — refresh and try again.");
+  }
+
+  // A newer local Save landed while this request was in flight. Its own request is
+  // queued behind this one; never copy this older payload back over it.
+  const requestStartedAt = Number(options.requestStartedAt) || 0;
+  if (requestStartedAt && Number(ticket.pendingSheetSync) > requestStartedAt) {
+    updateLocalTicket({
+      ...ticket,
+      ticketId: cleanText(result.ticketId) || ticketStableId(ticket) || ticketStableId(expected),
+      lastUpdated: cleanText(result.lastUpdated) || cleanText(ticket.lastUpdated)
+    }, {
+      keepPendingSync: true,
+      pendingFields: ticket.pendingFields || []
+    });
+    return;
   }
 
   const notes = result.notes !== undefined ? String(result.notes).trim() : ticket.Notes;
@@ -9331,7 +9353,9 @@ function updateLocalTicket(updatedTicket, options = {}) {
 
     let pendingSheetSync = Date.now();
     if (options.clearPendingSync) pendingSheetSync = 0;
-    else if (options.keepPendingSync) pendingSheetSync = ticket.pendingSheetSync || Date.now();
+    // keepPendingSync must not invent pending on a clean row: a pending row with no
+    // field list gets replayed to the sheet by the retry loop.
+    else if (options.keepPendingSync) pendingSheetSync = Number(ticket.pendingSheetSync) || 0;
 
     let pendingFields = [];
     if (options.clearPendingSync) {
@@ -9621,10 +9645,58 @@ async function deleteCurrentTicket() {
   requestTicketDelete();
 }
 
-async function sendTicketUpdateToSheet(ticket) {
+const ticketUpdateChains = new Map();
+
+function findLiveLocalTicket(ticket) {
+  const row = Number(ticket?.sheetRow) || 0;
+  const id = ticketStableId(ticket || {});
+  return (row && findTicketBySheetRow(row))
+    || (id ? getValidTickets().find((entry) => ticketStableId(entry) === id) : null)
+    || null;
+}
+
+function resolveTicketChangedFields(ticket) {
+  const live = findLiveLocalTicket(ticket);
+  return normalizePendingFieldsList([
+    ...(Array.isArray(ticket?.pendingFields) ? ticket.pendingFields : []),
+    ...(Array.isArray(live?.pendingFields) ? live.pendingFields : [])
+  ]);
+}
+
+/**
+ * Updates for one sheet row go out strictly in order, so an older payload can never
+ * land on the sheet after a newer one from this tab.
+ */
+function sendTicketUpdateToSheet(ticket, options = {}) {
+  const sheetRow = Number(ticket?.sheetRow) || 0;
+  if (!SHEET_WEB_APP_URL || sheetRow < 2) {
+    return sendTicketUpdateToSheetNow(ticket, options);
+  }
+  const previous = ticketUpdateChains.get(sheetRow) || Promise.resolve();
+  const run = previous.catch(() => {}).then(() => sendTicketUpdateToSheetNow(ticket, options));
+  ticketUpdateChains.set(sheetRow, run);
+  const release = () => {
+    if (ticketUpdateChains.get(sheetRow) === run) ticketUpdateChains.delete(sheetRow);
+  };
+  run.then(release, release);
+  return run;
+}
+
+async function sendTicketUpdateToSheetNow(inputTicket, options = {}) {
   if (!SHEET_WEB_APP_URL) {
     setStatus("", "Saved locally. Sync update is unavailable.");
     return { synced: false };
+  }
+
+  let ticket = inputTicket;
+  if (options.useLiveLocal) {
+    // Retries must send what is in local storage now, not a snapshot taken before
+    // the user's latest Save.
+    const live = findLiveLocalTicket(inputTicket);
+    if (!live || !isPendingSheetUpdateTicket(live) || !normalizePendingFieldsList(live.pendingFields).length) {
+      return { synced: true, skipped: true };
+    }
+    ticket = live;
   }
 
   const sheetRow = Number(ticket.sheetRow) || 0;
@@ -9632,7 +9704,12 @@ async function sendTicketUpdateToSheet(ticket) {
     throw new Error("Cannot update ticket without a sheet row. Click Refresh, then try again.");
   }
 
-  const payload = buildTicketSheetPayload(ticket, { deferAttachments: true, forceUpdate: true });
+  const requestStartedAt = Date.now();
+  const payload = buildTicketSheetPayload(ticket, {
+    deferAttachments: true,
+    forceUpdate: true,
+    changedFields: resolveTicketChangedFields(ticket)
+  });
   if (payload.action !== "updateTicket" || Number(payload.sheetRow) < 2) {
     throw new Error("Refusing to sync an edit as a create. Click Refresh, then try again.");
   }
@@ -9651,7 +9728,7 @@ async function sendTicketUpdateToSheet(ticket) {
   }
 
   if (result?.ok && (ticket.sheetRow || ticketStableId(ticket))) {
-    applyTicketSyncResult(ticket.sheetRow, result, ticket);
+    applyTicketSyncResult(ticket.sheetRow, result, ticket, { requestStartedAt });
   } else if (result.notes && ticket.sheetRow) {
     applyDriveLinksToLocalTicket(ticket.sheetRow, result.notes);
   }
@@ -12258,8 +12335,20 @@ async function retryPendingTicketUpdates({ force = false } = {}) {
   }
 
   const now = Date.now();
+  // Pending with no field list has nothing to send (merge treats it the same way).
+  // Replaying it would push this tab's whole row over newer sheet values.
+  readTickets().map(normalizeTicket)
+    .filter((ticket) => isPendingSheetUpdateTicket(ticket) && !ticket.pendingFields.length)
+    .forEach((ticket) => {
+      try {
+        updateLocalTicket(ticket, { allowCreate: false, clearPendingSync: true });
+      } catch (error) {
+        console.warn("Could not clear empty pending sync", error);
+      }
+    });
   const candidates = readTickets().map(normalizeTicket).filter((ticket) => {
     if (!isPendingSheetUpdateTicket(ticket)) return false;
+    if (!ticket.pendingFields.length) return false;
     if (!cleanText(ticket.Owner)) return false;
     if (force) return true;
     const key = String(Number(ticket.sheetRow) || ticketStableId(ticket) || ticketIdentityKey(ticket));
@@ -12276,7 +12365,7 @@ async function retryPendingTicketUpdates({ force = false } = {}) {
       const key = String(Number(ticket.sheetRow) || ticketStableId(ticket) || ticketIdentityKey(ticket));
       pendingUpdateLastAttempt.set(key, Date.now());
       try {
-        await sendTicketUpdateToSheet(ticket);
+        await sendTicketUpdateToSheet(ticket, { useLiveLocal: true });
         saved += 1;
         pendingUpdateLastAttempt.delete(key);
       } catch (error) {
@@ -13349,6 +13438,16 @@ ticketEditForm?.addEventListener("submit", async (event) => {
   if (!SHEET_WEB_APP_URL) return;
 
   const hasPendingAttachments = extractNoteAttachments(updatedTicket.NotesHtml || "").length > 0;
+  if (!hasPendingAttachments && !resolveTicketChangedFields(sheetTicket).length) {
+    // Nothing changed: a full-row write here would only push stale local values.
+    try {
+      updateLocalTicket(sheetTicket, { allowCreate: false, clearPendingSync: true });
+    } catch (error) {
+      console.warn("Could not clear no-op edit pending", error);
+    }
+    setStatus("online", "No changes to save");
+    return;
+  }
   queueBackgroundTicketSheetUpdate(sheetTicket, {
     hasPendingAttachments,
     sheetRow: Number(updatedTicket.sheetRow) || Number(sheetTicket.sheetRow) || 0
