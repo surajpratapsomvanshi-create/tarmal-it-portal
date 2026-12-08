@@ -7657,6 +7657,72 @@ function isTicketEditModalOpen() {
   return Boolean(ticketEditModal && !ticketEditModal.hidden);
 }
 
+function isTicketCreateModalOpen() {
+  return Boolean(ticketCreateModal && !ticketCreateModal.hidden);
+}
+
+function isTicketFormModalOpen() {
+  return isTicketCreateModalOpen() || isTicketEditModalOpen();
+}
+
+/** Ctrl/Cmd+C while create/edit ticket modal is open → Status = Completed. */
+function setOpenTicketModalStatusCompleted() {
+  const formElement = isTicketEditModalOpen()
+    ? ticketEditForm
+    : (isTicketCreateModalOpen() ? form : null);
+  const statusSelect = formElement?.elements?.Status;
+  if (!statusSelect) return false;
+
+  const hasCompleted = Array.from(statusSelect.options).some(
+    (option) => cleanText(option.value || option.textContent) === "Completed"
+  );
+  if (!hasCompleted) {
+    const option = document.createElement("option");
+    option.textContent = "Completed";
+    statusSelect.appendChild(option);
+  }
+
+  if (cleanText(statusSelect.value) !== "Completed") {
+    statusSelect.value = "Completed";
+    if (cleanText(statusSelect.value) !== "Completed") {
+      const match = Array.from(statusSelect.options).find(
+        (option) => cleanText(option.textContent) === "Completed"
+      );
+      if (match) statusSelect.selectedIndex = match.index;
+    }
+  }
+
+  // Always fire change so End-date / outside-hours / approval handlers run.
+  statusSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  return cleanText(statusSelect.value) === "Completed"
+    || cleanText(statusSelect.options[statusSelect.selectedIndex]?.textContent) === "Completed";
+}
+
+/** Ctrl/Cmd+S → same path as Submit Ticket / Save Changes. */
+function submitOpenTicketModal() {
+  if (isTicketEditModalOpen()) {
+    if (ticketEditSubmitInFlight || ticketEditSaveButton?.disabled) return false;
+    if (typeof ticketEditForm?.requestSubmit === "function") {
+      ticketEditForm.requestSubmit(ticketEditSaveButton || undefined);
+    } else {
+      ticketEditSaveButton?.click();
+    }
+    return true;
+  }
+  if (isTicketCreateModalOpen()) {
+    if (form?.classList.contains("ticket-form-submitting") || ticketFormSubmitButton?.disabled) {
+      return false;
+    }
+    if (typeof form?.requestSubmit === "function") {
+      form.requestSubmit(ticketFormSubmitButton || undefined);
+    } else {
+      ticketFormSubmitButton?.click();
+    }
+    return true;
+  }
+  return false;
+}
+
 function syncActiveEditTicketDateField(fieldName, value) {
   if (!activeEditTicket) return;
   const key = String(fieldName || "").trim();
@@ -13500,6 +13566,23 @@ document.addEventListener("keydown", (event) => {
     closeRemarksPopover({ restoreFocus: true });
     return;
   }
+
+  // Ticket create/edit modal hotkeys (only while a ticket form modal is visible).
+  if (isTicketFormModalOpen() && (event.ctrlKey || event.metaKey) && !event.altKey) {
+    const key = String(event.key || "").toLowerCase();
+    if (key === "c") {
+      // Explicit product shortcut: Status → Completed (overrides browser copy while modal open).
+      event.preventDefault();
+      setOpenTicketModalStatusCompleted();
+      return;
+    }
+    if (key === "s") {
+      event.preventDefault();
+      submitOpenTicketModal();
+      return;
+    }
+  }
+
   if (!screenshotPreviewModal?.hidden) {
     if (event.key === "ArrowLeft") {
       screenshotPreviewPrev?.click();
