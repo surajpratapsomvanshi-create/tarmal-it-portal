@@ -7723,30 +7723,62 @@ function submitOpenTicketModal() {
   return false;
 }
 
-function isTextEntryHotkeyTarget(target) {
-  const el = target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']");
-  if (!el) return false;
-  if (el.matches?.("input")) {
-    const type = String(el.type || "text").toLowerCase();
-    if (["button", "submit", "checkbox", "radio", "file", "reset", "hidden", "image"].includes(type)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** Ctrl/Cmd+T → open New Ticket (create modal). */
+/** Ctrl/Cmd+T → open New Ticket (create modal). Browser Ctrl+T already blocked by capture handler. */
 function openNewTicketFromHotkey() {
   if (!Auth.hasPermission("createTicket")) return false;
-  if (isTicketEditModalOpen()) return false;
   if (ticketDeleteConfirmModal && !ticketDeleteConfirmModal.hidden) return false;
   if (screenshotPreviewModal && !screenshotPreviewModal.hidden) return false;
+  // Edit modal open: keep browser blocked, but don't stack create on top of edit.
+  if (isTicketEditModalOpen()) return false;
   if (isTicketCreateModalOpen()) {
     form?.elements?.Task?.focus();
     return true;
   }
   openTicketCreateModal();
   return true;
+}
+
+/**
+ * Capture-phase portal hotkeys — runs before bubble handlers and before Chrome
+ * treats Ctrl+T as "new tab" when this document has focus.
+ * Scoped to this page only (app.js); other sites are unaffected.
+ */
+function onPortalTicketHotkeyCapture(event) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+  const key = String(event.key || "").toLowerCase();
+
+  // Ctrl/Cmd+T → New Ticket (always claim the shortcut on this portal page).
+  if (key === "t" && !event.shiftKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === "function") {
+      event.stopImmediatePropagation();
+    }
+    openNewTicketFromHotkey();
+    return;
+  }
+
+  // Modal-only: Completed + Save/Submit (also block browser Save / Copy while modal open).
+  if (!isTicketFormModalOpen()) return;
+
+  if (key === "c") {
+    event.preventDefault();
+    event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === "function") {
+      event.stopImmediatePropagation();
+    }
+    setOpenTicketModalStatusCompleted();
+    return;
+  }
+
+  if (key === "s") {
+    event.preventDefault();
+    event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === "function") {
+      event.stopImmediatePropagation();
+    }
+    submitOpenTicketModal();
+  }
 }
 
 function syncActiveEditTicketDateField(fieldName, value) {
@@ -13570,6 +13602,9 @@ ticketEditModal?.addEventListener("click", (event) => {
 
 initOverflowMenus();
 
+// Capture on window first so Chrome does not open a new tab / Save dialog on portal hotkeys.
+window.addEventListener("keydown", onPortalTicketHotkeyCapture, true);
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && ticketDeleteConfirmModal && !ticketDeleteConfirmModal.hidden) {
     closeTicketDeleteConfirm();
@@ -13591,38 +13626,6 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     closeRemarksPopover({ restoreFocus: true });
     return;
-  }
-
-  // Portal ticket hotkeys (Ctrl/Cmd; no Alt).
-  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-    const key = String(event.key || "").toLowerCase();
-
-    // Ctrl/Cmd+T → New Ticket (stop browser new-tab when we handle it).
-    if (key === "t" && !event.shiftKey) {
-      if (isTextEntryHotkeyTarget(event.target)) return;
-      if (!Auth.hasPermission("createTicket")) return;
-      if (isTicketEditModalOpen()) return;
-      if (ticketDeleteConfirmModal && !ticketDeleteConfirmModal.hidden) return;
-      if (screenshotPreviewModal && !screenshotPreviewModal.hidden) return;
-      event.preventDefault();
-      openNewTicketFromHotkey();
-      return;
-    }
-
-    // Create/edit modal-only: Completed + Save/Submit.
-    if (isTicketFormModalOpen()) {
-      if (key === "c") {
-        // Explicit product shortcut: Status → Completed (overrides browser copy while modal open).
-        event.preventDefault();
-        setOpenTicketModalStatusCompleted();
-        return;
-      }
-      if (key === "s") {
-        event.preventDefault();
-        submitOpenTicketModal();
-        return;
-      }
-    }
   }
 
   if (!screenshotPreviewModal?.hidden) {
