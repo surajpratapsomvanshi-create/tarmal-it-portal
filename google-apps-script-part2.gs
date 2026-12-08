@@ -707,80 +707,28 @@ function typeEnteredProjectType_(nextType, previousType) {
 }
 
 function resolveCompletionWorkflow_(oldStatus, requestedStatus, owner, actorName, actorEmail, ticketType) {
-  const wantsComplete = isCompletedStatus(requestedStatus);
-  const wasPending = isPendingApprovalStatus_(oldStatus);
-  const wasComplete = isCompletedStatus(oldStatus);
-  const maps = readUserMasterMaps_();
-
-  // Daily-* / MOM / any non-project type: never enter or stay in Pending Approval.
-  // Completing (or a stuck/echoed PA status) → Completed directly — no manager gate.
-  if (!isExactProjectType_(ticketType)) {
-    if (wantsComplete || isPendingApprovalStatus_(requestedStatus)) {
-      return { status: "Completed", approvalSent: false };
-    }
-    return { status: requestedStatus, approvalSent: false };
+  // Manager completion approval removed for all types (including exact SAP / Infra).
+  // Completed is written directly; legacy Pending Approval is never enforced.
+  void oldStatus;
+  void owner;
+  void actorName;
+  void actorEmail;
+  void ticketType;
+  if (isCompletedStatus(requestedStatus) || isPendingApprovalStatus_(requestedStatus)) {
+    return { status: "Completed", approvalSent: false };
   }
-
-  if (wasPending && wantsComplete) {
-    if (!canUserApproveCompletion_(actorName, actorEmail, owner, maps)) {
-      throw new Error("Only the task owner's manager can approve completion.");
-    }
-    return {
-      status: "Completed",
-      approvalSent: false,
-      approved: true,
-      message: "Completion approved."
-    };
-  }
-
-  if (wantsComplete && !wasPending) {
-    if (wasComplete) {
-      return { status: requestedStatus, approvalSent: false };
-    }
-    // Completion approval ONLY for exact project SAP / Infra.
-    if (!ownerRequiresCompletionApproval_(owner, maps)) {
-      return { status: "Completed", approvalSent: false };
-    }
-    if (canUserApproveCompletion_(actorName, actorEmail, owner, maps)) {
-      return { status: "Completed", approvalSent: false, approved: true };
-    }
-    const manager = getManagerEntryForUser_(owner, maps);
-    return {
-      status: PENDING_APPROVAL_STATUS,
-      approvalSent: true,
-      approvalKind: "completion",
-      manager: manager,
-      message: "Completion sent for manager approval."
-    };
-  }
-
   return { status: requestedStatus, approvalSent: false };
 }
 
 /**
- * Approval workflow:
- * - Completion of exact SAP / Infra → Pending Approval (manager)
- * - Daily - SAP / Daily - Infra / MOM: no approval (Completed directly)
- * - Setting Type to SAP/Infra alone no longer requires approval
- * - Leaving Pending Approval on project types still requires the owner's manager
+ * Approval workflow removed:
+ * - Completing any ticket (including SAP / Infra) → Completed directly
+ * - Legacy Pending Approval may be left or completed by anyone
  */
 function resolveTicketWorkflow_(oldTicket, requestedStatus, requestedType, owner, actorName, actorEmail) {
   const oldStatus = oldTicket ? String(oldTicket.Status || "") : "";
-  const maps = readUserMasterMaps_();
   const effectiveType = String(requestedType || (oldTicket && oldTicket.Type) || "").trim();
-
-  const leavingPending = isPendingApprovalStatus_(oldStatus)
-    && !isPendingApprovalStatus_(requestedStatus)
-    && !isCompletedStatus(requestedStatus);
-
-  // Manager gate only for exact SAP / Infra project tickets.
-  if (leavingPending && isExactProjectType_(effectiveType) && ownerRequiresCompletionApproval_(owner, maps)) {
-    if (!canUserApproveCompletion_(actorName, actorEmail, owner, maps)) {
-      throw new Error("Only the task owner's manager can approve this ticket.");
-    }
-  }
-
-  const completion = resolveCompletionWorkflow_(
+  return resolveCompletionWorkflow_(
     oldStatus,
     requestedStatus,
     owner,
@@ -788,21 +736,6 @@ function resolveTicketWorkflow_(oldTicket, requestedStatus, requestedType, owner
     actorEmail,
     effectiveType
   );
-
-  if (isPendingApprovalStatus_(completion.status) && isCompletedStatus(requestedStatus)) {
-    return completion;
-  }
-
-  if (leavingPending) {
-    return {
-      status: requestedStatus,
-      approvalSent: false,
-      approved: true,
-      message: "Approved."
-    };
-  }
-
-  return completion;
 }
 
 function sendTaskCompletionApprovalEmail_(ticket, managerEntry, requesterName) {

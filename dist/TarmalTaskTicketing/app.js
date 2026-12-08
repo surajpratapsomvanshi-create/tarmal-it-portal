@@ -3416,7 +3416,7 @@ function normalizeTicket(ticket) {
     Priority: normalizePriority(ticket.Priority),
     Owner: cleanText(ticket.Owner),
     "Raised By": cleanText(ticket["Raised By"]),
-    // Daily-* / MOM must never stay in Pending Approval (legacy / stale server rows).
+    // Legacy Pending Approval heals to Completed (manager approval removed).
     Status: coerceStatusForTicketType(ticket.Status, normalizedType),
     Type: normalizedType,
     "Start date": canonicalizeTicketDate(ticket["Start date"]),
@@ -4575,14 +4575,10 @@ function isExactProjectType(type) {
 }
 
 function shouldRequireCompletionApproval(ticket, user = Auth.currentUser()) {
-  const owner = cleanText(ticket?.Owner);
-  if (!owner || !isTicketCompleted(ticket)) return false;
-  // Completion approval ONLY for exact project SAP / Infra — never Daily-* or MOM.
-  // Use exact match only (no includes("Infra") / includes("SAP")).
-  if (isDailyCategoryType(ticket?.Type) || isExactMomType(ticket?.Type)) return false;
-  if (!isExactProjectType(ticket?.Type)) return false;
-  if (!ownerRequiresManagerApproval(owner)) return false;
-  return !actorIsOwnerManager(owner, user);
+  // Manager completion approval removed — Completed is never gated to Pending Approval.
+  void ticket;
+  void user;
+  return false;
 }
 
 function typeEnteredProjectType(nextType, previousType) {
@@ -4598,18 +4594,18 @@ function shouldRequireProjectTypeApproval(ticket, previousTicket = null, user = 
   return false;
 }
 
-/** "completion" | "" — project-type approval removed; Daily/MOM never approve. */
+/** Always "" — completion/manager approval removed for all types including SAP/Infra. */
 function getRequiredApprovalKind(ticket, previousTicket = null, user = Auth.currentUser()) {
-  if (shouldRequireCompletionApproval(ticket, user)) return "completion";
-  if (shouldRequireProjectTypeApproval(ticket, previousTicket, user)) return "project-type";
+  void ticket;
+  void previousTicket;
+  void user;
   return "";
 }
 
 function applyTicketApprovalPreview(ticket, previousTicket = null) {
-  // Daily-* / MOM / any non-exact type: never rewrite to Pending Approval.
-  if (!isExactProjectType(ticket?.Type)) return ticket;
-  if (!getRequiredApprovalKind(ticket, previousTicket)) return ticket;
-  return { ...ticket, Status: "Pending Approval" };
+  // Never rewrite Status to Pending Approval.
+  void previousTicket;
+  return ticket;
 }
 
 function applyCompletionApprovalPreview(ticket, previousTicket = null) {
@@ -4617,14 +4613,12 @@ function applyCompletionApprovalPreview(ticket, previousTicket = null) {
 }
 
 /**
- * Pending Approval is valid only for exact SAP / Infra.
- * Daily-* / MOM stuck in PA (legacy / stale server) heal to Completed.
+ * Legacy Pending Approval heals to Completed — approval gate removed for all types.
  */
 function coerceStatusForTicketType(status, type) {
+  void type;
   const next = cleanText(status);
-  if (isPendingApprovalStatus(next) && !isExactProjectType(type)) {
-    return "Completed";
-  }
+  if (isPendingApprovalStatus(next)) return "Completed";
   return next;
 }
 
@@ -4632,35 +4626,25 @@ function reconcileSyncedTicketStatus(ticket, result = {}, expected = {}) {
   const serverStatus = cleanText(result.status);
   const expectedStatus = cleanText(expected.Status);
   const effectiveType = cleanText(expected.Type || ticket?.Type);
-  const projectApprovalType = isExactProjectType(effectiveType);
-  // Approval workflow may rewrite Completed → Pending Approval for SAP/Infra only.
-  // Daily-* / MOM must never snap into Pending Approval from a server echo.
+  // Never accept a Pending Approval echo — completion is direct Completed.
   let resolved = "";
   if (serverStatus && expectedStatus && serverStatus !== expectedStatus) {
     if (/^pending approval$/i.test(serverStatus) && !/^pending approval$/i.test(expectedStatus)) {
-      resolved = projectApprovalType ? serverStatus : expectedStatus;
+      resolved = expectedStatus;
     } else if (expected.sheetRow || ticketStableId(expected)) {
       // Prefer the value we just saved — ack/status echo can lag and snap the UI back.
       resolved = expectedStatus;
     }
   }
   if (!resolved && serverStatus) {
-    if (/^pending approval$/i.test(serverStatus) && !projectApprovalType) {
+    if (/^pending approval$/i.test(serverStatus)) {
       resolved = expectedStatus || "Completed";
     } else {
       resolved = serverStatus;
     }
   }
   if (!resolved) {
-    if (shouldRequireCompletionApproval({ ...ticket, ...expected, Status: "Completed" })
-      && /^completed$/i.test(expectedStatus)) {
-      resolved = "Pending Approval";
-    } else if (projectApprovalType
-      && (isPendingApprovalStatus(ticket.Status) || isPendingApprovalStatus(expectedStatus))) {
-      resolved = "Pending Approval";
-    } else {
-      resolved = cleanText(expected.Status || ticket.Status);
-    }
+    resolved = cleanText(expected.Status || ticket.Status);
   }
   return coerceStatusForTicketType(resolved, effectiveType);
 }
@@ -4670,15 +4654,11 @@ function populateTicketEditStatusSelect(ticket) {
   if (!statusSelect) return;
 
   let currentStatus = String(ticket?.Status || "Not started").trim();
-  // Stuck Daily-* / MOM in Pending Approval: treat as Completed (no approval gate).
-  if (isPendingApprovalStatus(currentStatus) && !isExactProjectType(ticket?.Type)) {
+  // Legacy Pending Approval heals to Completed (approval gate removed).
+  if (isPendingApprovalStatus(currentStatus)) {
     currentStatus = "Completed";
   }
   const options = ["Not started", "In progress", "Completed", "Blocked"];
-  if (isPendingApprovalStatus(currentStatus) && isExactProjectType(ticket?.Type)
-    && !options.includes(currentStatus)) {
-    options.splice(2, 0, "Pending Approval");
-  }
 
   statusSelect.innerHTML = options
     .map((status) => `<option>${escapeHtml(status)}</option>`)
@@ -4688,23 +4668,10 @@ function populateTicketEditStatusSelect(ticket) {
 
 function populateTicketEditApprovalNote(ticket) {
   if (!ticketEditApprovalNote) return;
-  // No approval banner for Daily-* / MOM / non-project — even if Status is stuck PA.
-  if (!isPendingApprovalStatus(ticket.Status) || !isExactProjectType(ticket?.Type)) {
-    ticketEditApprovalNote.hidden = true;
-    ticketEditApprovalNote.textContent = "";
-    return;
-  }
-
-  const manager = getManagerForOwner(ticket.Owner);
-  const managerName = manager?.user || "the manager";
-  if (canCurrentUserApproveTicket(ticket)) {
-    ticketEditApprovalNote.textContent =
-      `Awaiting your approval to close ${ticket.Type} project task for ${ticket.Owner}. Set status to Completed to approve.`;
-  } else {
-    ticketEditApprovalNote.textContent =
-      `Awaiting manager approval from ${managerName} to complete this ${ticket.Type} project task.`;
-  }
-  ticketEditApprovalNote.hidden = false;
+  // Manager completion approval removed — never show the approval banner.
+  void ticket;
+  ticketEditApprovalNote.hidden = true;
+  ticketEditApprovalNote.textContent = "";
 }
 
 function getDirectReports(managerName, hierarchy = readHierarchyRows()) {
@@ -9857,24 +9824,10 @@ async function sendTicketUpdateToSheetNow(inputTicket, options = {}) {
     applyDriveLinksToLocalTicket(ticket.sheetRow, result.notes);
   }
 
-  // Ignore server approvalPending for Daily-* / MOM (exact SAP/Infra only).
-  if (result.approvalPending && isExactProjectType(ticket?.Type)) {
-    if (result.approvalSentTo) {
-      setStatus("online", `Approval email sent to ${result.approvalSentTo}`);
-    } else if (result.approvalEmailError) {
-      setStatus("error", `Pending approval saved — email failed: ${result.approvalEmailError}`);
-    } else if (result.deferredApprovalEmail || result.deferredPostSave) {
-      setStatus("online", "Pending approval saved — email will send shortly");
-    } else {
-      setStatus("online", "Sent for manager approval (check Tasks sheet Approval Email Sent column)");
-    }
-  } else if (result.approved) {
-    setStatus("online", result.approvalMessage || "Approved");
-  } else {
-    setStatus("online", result.uploadedCount
-      ? "Screenshot saved to Google Drive"
-      : (result.parentRemarkAppended ? "Sub-task completed — parent task updated" : "Ticket updated"));
-  }
+  // Completion approval removed — never surface Pending Approval / manager-email status.
+  setStatus("online", result.uploadedCount
+    ? "Screenshot saved to Google Drive"
+    : (result.parentRemarkAppended ? "Sub-task completed — parent task updated" : "Ticket updated"));
 
   // Prefer local parent-notes ack over a blocking full-sheet refresh after save.
   if (result.parentRemarkAppended) {
@@ -10466,7 +10419,8 @@ function statusLabelForKanbanColumnId(columnId) {
     case "blocked":
       return "Blocked";
     case "approval":
-      return "Pending Approval";
+      // Approval column retired — treat drops as Completed.
+      return "Completed";
     case "pending":
       return "Not started";
     default:
@@ -13418,14 +13372,6 @@ form?.addEventListener("submit", async (event) => {
         });
       } else if (ticketsToCreate.length > 1) {
         setStatus("ok", `Created ${ticketsToCreate.length} tickets`);
-      } else if (ticketsToCreate.some((ticket) => {
-        const saved = getValidTickets().find((entry) =>
-          (ticketStableId(ticket) && ticketStableId(entry) === ticketStableId(ticket))
-          || ticketIdentityKey(entry) === ticketIdentityKey(ticket)
-        );
-        return saved && isPendingApprovalStatus(saved.Status) && isExactProjectType(saved.Type);
-      })) {
-        setStatus("online", "Ticket created — sent for manager approval");
       } else {
         setStatus("ok", "Ticket created successfully");
       }
