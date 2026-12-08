@@ -7723,6 +7723,32 @@ function submitOpenTicketModal() {
   return false;
 }
 
+function isTextEntryHotkeyTarget(target) {
+  const el = target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']");
+  if (!el) return false;
+  if (el.matches?.("input")) {
+    const type = String(el.type || "text").toLowerCase();
+    if (["button", "submit", "checkbox", "radio", "file", "reset", "hidden", "image"].includes(type)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Ctrl/Cmd+T → open New Ticket (create modal). */
+function openNewTicketFromHotkey() {
+  if (!Auth.hasPermission("createTicket")) return false;
+  if (isTicketEditModalOpen()) return false;
+  if (ticketDeleteConfirmModal && !ticketDeleteConfirmModal.hidden) return false;
+  if (screenshotPreviewModal && !screenshotPreviewModal.hidden) return false;
+  if (isTicketCreateModalOpen()) {
+    form?.elements?.Task?.focus();
+    return true;
+  }
+  openTicketCreateModal();
+  return true;
+}
+
 function syncActiveEditTicketDateField(fieldName, value) {
   if (!activeEditTicket) return;
   const key = String(fieldName || "").trim();
@@ -13567,19 +13593,35 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  // Ticket create/edit modal hotkeys (only while a ticket form modal is visible).
-  if (isTicketFormModalOpen() && (event.ctrlKey || event.metaKey) && !event.altKey) {
+  // Portal ticket hotkeys (Ctrl/Cmd; no Alt).
+  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
     const key = String(event.key || "").toLowerCase();
-    if (key === "c") {
-      // Explicit product shortcut: Status → Completed (overrides browser copy while modal open).
+
+    // Ctrl/Cmd+T → New Ticket (stop browser new-tab when we handle it).
+    if (key === "t" && !event.shiftKey) {
+      if (isTextEntryHotkeyTarget(event.target)) return;
+      if (!Auth.hasPermission("createTicket")) return;
+      if (isTicketEditModalOpen()) return;
+      if (ticketDeleteConfirmModal && !ticketDeleteConfirmModal.hidden) return;
+      if (screenshotPreviewModal && !screenshotPreviewModal.hidden) return;
       event.preventDefault();
-      setOpenTicketModalStatusCompleted();
+      openNewTicketFromHotkey();
       return;
     }
-    if (key === "s") {
-      event.preventDefault();
-      submitOpenTicketModal();
-      return;
+
+    // Create/edit modal-only: Completed + Save/Submit.
+    if (isTicketFormModalOpen()) {
+      if (key === "c") {
+        // Explicit product shortcut: Status → Completed (overrides browser copy while modal open).
+        event.preventDefault();
+        setOpenTicketModalStatusCompleted();
+        return;
+      }
+      if (key === "s") {
+        event.preventDefault();
+        submitOpenTicketModal();
+        return;
+      }
     }
   }
 
