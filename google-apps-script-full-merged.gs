@@ -537,13 +537,10 @@ function mergeScreenshotNotes_(existingNotes, incomingNotes) {
   const incomingLinks = extractScreenshotLinksFromNotes_(incomingNotes);
   const incomingBase = stripScreenshotMetadata_(incomingNotes);
   const existingBase = stripScreenshotMetadata_(existingNotes);
-  // Prefer the longer remark base so stale attachment-only uploads cannot clobber newer sheet text.
-  var baseText = incomingBase;
-  if (existingBase && (!incomingBase || existingBase.length > incomingBase.length)) {
-    baseText = existingBase;
-  } else if (!incomingBase) {
-    baseText = existingBase;
-  }
+  // Prefer non-empty incoming remark text (includes durable ~~strike~~ markers).
+  // Fall back to existing only for attachment-only / empty uploads so those cannot
+  // wipe sheet notes. Do not use a length heuristic — shortening (unstrike/delete) is valid.
+  var baseText = incomingBase || existingBase;
   const allLinks = dedupeScreenshotUrls_(existingLinks.concat(incomingLinks));
   const linkLines = allLinks.map(function(url, index) {
     return "Screenshot " + (index + 1) + ": " + url;

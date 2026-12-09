@@ -996,6 +996,49 @@ function normalizeNotesDisplayLineBreaks(text) {
 
 const NOTES_STRIKE_TAGS = new Set(["s", "del", "strike"]);
 const NOTES_BLOCK_TAGS = new Set(["div", "p", "li"]);
+/** Durable strike markers for sheet Notes/Remarks (NotesHtml is not stored server-side). */
+const NOTES_STRIKE_MARKDOWN_RE = /~~([^~\n]+)~~/g;
+
+function notesTextHasStrikeMarkdown(text) {
+  return /~~[^~\n]+~~/.test(String(text || ""));
+}
+
+/** Plain notes ↔ display: escape HTML, keep ~~strike~~ as <s>, newlines as <br>. */
+function notesStrikeMarkdownToHtml(text) {
+  const plain = normalizeNotesDisplayLineBreaks(text || "");
+  if (!plain) return "";
+  NOTES_STRIKE_MARKDOWN_RE.lastIndex = 0;
+  return escapeHtml(plain)
+    .replace(/\n/g, "<br>")
+    .replace(NOTES_STRIKE_MARKDOWN_RE, "<s>$1</s>");
+}
+
+/** Rich editor HTML → sheet text with ~~strike~~ (survives refresh; GS drops NotesHtml). */
+function notesRichHtmlToStrikeMarkdown(html) {
+  const source = collapseNotesRichHtml(String(html || "").trim());
+  if (!source) return "";
+  const doc = new DOMParser().parseFromString(`<div>${source}</div>`, "text/html");
+  const walk = (node) => {
+    if (!node) return "";
+    if (node.nodeType === Node.TEXT_NODE) {
+      return String(node.nodeValue || "").replace(/\u00a0/g, " ");
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const tag = String(node.tagName || "").toLowerCase();
+    if (tag === "br") return "\n";
+    if (tag === "img" || tag === "script" || tag === "style") return "";
+    const inner = [...node.childNodes].map(walk).join("");
+    if (NOTES_STRIKE_TAGS.has(tag) || nodeHasStrikeDecoration(node)) {
+      const struck = String(inner || "").replace(/\n+/g, " ").trim();
+      return struck ? `~~${struck}~~` : "";
+    }
+    if (NOTES_BLOCK_TAGS.has(tag) || tag === "tr" || /^h[1-6]$/.test(tag)) {
+      return inner.replace(/\n+$/, "") + "\n";
+    }
+    return inner;
+  };
+  return cleanNotesText(walk(doc.body.firstChild));
+}
 
 function collapseNotesRichHtml(html) {
   return String(html || "")
@@ -2496,9 +2539,9 @@ function renderNotesHtml(ticket) {
     return rich;
   }
 
-  // Prefer plain text → <br> so View / popover / cards match saved note lines.
+  // Prefer plain text (+ durable ~~strike~~) → <br>/<s> so View survives sheet reload.
   if (plain) {
-    return escapeHtml(plain).replace(/\n/g, "<br>");
+    return notesStrikeMarkdownToHtml(plain);
   }
   if (rich) {
     return rich;
@@ -3011,6 +3054,7 @@ function readTicketNotesEditor(editor) {
   const panel = getNotesAttachmentPanel(editor);
   const textHtml = readNotesEditorRichHtml(editor);
   const text = editor.innerText.replace(/\u00a0/g, " ").trim();
+  const strikeMarkdown = notesRichHtmlToStrikeMarkdown(textHtml);
   const attachments = collectAttachmentsFromPanel(panel);
   const html = buildNotesHtmlFromParts({ text, textHtml }, attachments);
 
@@ -3018,13 +3062,16 @@ function readTicketNotesEditor(editor) {
     text,
     html,
     imageCount: attachments.length,
-    sheetText: notesSheetText(text)
+    // Sheet stores ~~ markers (NotesHtml is client-only / dropped by Apps Script).
+    sheetText: notesSheetText(strikeMarkdown || text)
   };
 }
 
 function syncTicketNotesHiddenInput(editor, hiddenInput) {
   if (!hiddenInput || !editor) return;
-  hiddenInput.value = editor.innerText.replace(/\u00a0/g, " ").trim();
+  const rich = readNotesEditorRichHtml(editor);
+  hiddenInput.value = notesRichHtmlToStrikeMarkdown(rich)
+    || editor.innerText.replace(/\u00a0/g, " ").trim();
 }
 
 function setTicketNotesEditorContent(editor, hiddenInput, ticket = {}) {
@@ -3042,6 +3089,11 @@ function setTicketNotesEditorContent(editor, hiddenInput, ticket = {}) {
     attachments = parts.attachments;
   } else {
     text = stripScreenshotMetadata(getTicketRemarksText(ticket));
+  }
+
+  // Sheet-backed ~~ markers win when NotesHtml has no <s> (common after refresh).
+  if ((!textHtml || !/<s[\s>]/i.test(textHtml)) && notesTextHasStrikeMarkdown(text)) {
+    textHtml = notesStrikeMarkdownToHtml(text);
   }
 
   attachments = dedupeNoteAttachments([
@@ -3182,6 +3234,14 @@ async function handleTicketNotesDrop(event, editor, hiddenInput) {
   }
 }
 
+function markNotesEditorDirtyIfEditing(editor) {
+  if (!editor) return;
+  if (editor === ticketEditNotesEditor || editor.id === "ticketEditNotesEditor") {
+    markTicketEditFieldDirty("Notes");
+    markTicketEditFieldDirty("Remarks");
+  }
+}
+
 function initTicketNotesEditor(editor, hiddenInput) {
   if (!editor || editor.dataset.notesReady === "true") return;
   editor.dataset.notesReady = "true";
@@ -3195,6 +3255,7 @@ function initTicketNotesEditor(editor, hiddenInput) {
       event.preventDefault();
       applyNotesEditorFormat(editor, button.dataset.notesFormat);
       syncTicketNotesHiddenInput(editor, hiddenInput);
+      markNotesEditorDirtyIfEditing(editor);
     });
   });
 
@@ -3217,11 +3278,13 @@ function initTicketNotesEditor(editor, hiddenInput) {
       event.preventDefault();
       applyNotesEditorFormat(editor, "strikeThrough");
       syncTicketNotesHiddenInput(editor, hiddenInput);
+      markNotesEditorDirtyIfEditing(editor);
     }
   });
 
   editor.addEventListener("input", () => {
     syncTicketNotesHiddenInput(editor, hiddenInput);
+    markNotesEditorDirtyIfEditing(editor);
   });
 
   editor.addEventListener("blur", () => {
@@ -3236,11 +3299,13 @@ function applyTicketNotesToPayload(payload, editor) {
   const attachmentLabel = notes.imageCount
     ? `[${notes.imageCount} screenshot${notes.imageCount === 1 ? "" : "s"} attached]`
     : "";
+  const sheetNotes = notes.sheetText || attachmentLabel;
   return {
     ...payload,
-    Notes: notes.sheetText,
+    Notes: sheetNotes,
     NotesHtml: notes.html,
-    Remarks: notes.text || attachmentLabel
+    // Same durable ~~ markers as Notes — Remarks is the display/sheet twin.
+    Remarks: sheetNotes
   };
 }
 
@@ -3934,10 +3999,12 @@ function collectMomDetailsFromEditForm() {
   const notesFromDom = ticketEditNotesEditor
     ? htmlFragmentToNotesText(ticketEditNotesEditor)
     : "";
+  // Prefer ~~-encoded sheet text so Print/Email match persisted strike after reload.
   const notesText = normalizeMomNotesLineBreaks(
-    notesFromDom
-    || notes.text
+    notes.sheetText
     || ticketEditNotesInput?.value
+    || notesFromDom
+    || notes.text
     || activeEditTicket?.Notes
     || activeEditTicket?.Remarks
     || ""
@@ -3998,7 +4065,7 @@ function sanitizeMomNotesInlineHtml(html) {
   return collapseNotesRichHtml(walk(doc.body.firstChild));
 }
 
-/** Rich notes for MOM Print — same <s> strike source as the ticket remarks UI. */
+/** Rich notes for MOM Print — same <s> / ~~ strike source as the ticket remarks UI. */
 function getMomNotesRichHtml(details) {
   let rich = "";
   if (details?.NotesHtml) {
@@ -4009,10 +4076,8 @@ function getMomNotesRichHtml(details) {
 
   const plain = getMomNotesPlainText(details);
   if (!plain) return rich || "";
-  // Fallback: plain lines + optional ~~markdown~~ strike markers.
-  return escapeHtml(plain)
-    .replace(/\n/g, "<br>")
-    .replace(/~~([^~\n<]+)~~/g, "<s>$1</s>");
+  // Sheet-backed ~~markdown~~ strike markers (NotesHtml is not stored server-side).
+  return notesStrikeMarkdownToHtml(plain);
 }
 
 /** Plain notes for mailto — mark struck spans as ~~text~~ (clients can't CSS-strike). */
@@ -8955,8 +9020,12 @@ function applyTicketSyncResult(sheetRow, result = {}, expected = {}, options = {
   if (sheetLinks.length) {
     const existingParts = ticket.NotesHtml ? parseNotesHtmlParts(ticket.NotesHtml) : { text: "", textHtml: "", attachments: [] };
     const localRemarks = stripScreenshotMetadata(ticket.Notes || ticket.Remarks || notes || "");
-    const textHtml = existingParts.textHtml
-      || (localRemarks ? escapeHtml(localRemarks).replace(/\n/g, "<br>") : "");
+    const existingRich = String(existingParts.textHtml || "");
+    const textHtml = (existingRich && /<s[\s>]/i.test(existingRich))
+      ? existingRich
+      : (notesTextHasStrikeMarkdown(localRemarks)
+        ? notesStrikeMarkdownToHtml(localRemarks)
+        : (existingRich || (localRemarks ? notesStrikeMarkdownToHtml(localRemarks) : "")));
     const attachments = dedupeNoteAttachments([
       ...existingParts.attachments,
       ...sheetLinks.map((url) => ({ src: url, driveUrl: url })),
@@ -9071,10 +9140,16 @@ function mergeDriveLinksIntoLocalNotes(ticket, notesText) {
     .map((url, index) => `Screenshot ${index + 1}: ${url}`)
     .join("\n");
   const mergedText = localRemarks ? `${localRemarks}\n${linkBlock}` : linkBlock;
+  const existingRich = String(existingParts.textHtml || "");
+  const textHtml = (existingRich && /<s[\s>]/i.test(existingRich))
+    ? existingRich
+    : (notesTextHasStrikeMarkdown(localRemarks)
+      ? notesStrikeMarkdownToHtml(localRemarks)
+      : (existingRich || (localRemarks ? notesStrikeMarkdownToHtml(localRemarks) : "")));
   const notesHtml = buildNotesHtmlFromParts(
     {
       text: mergedText,
-      textHtml: existingParts.textHtml || (localRemarks ? escapeHtml(localRemarks).replace(/\n/g, "<br>") : "")
+      textHtml
     },
     links.map((url) => ({ src: url, driveUrl: url }))
   );
