@@ -4144,6 +4144,96 @@ function buildMomPlainSummary(details) {
   ].join("\n");
 }
 
+/** Inclusive last-14-days window (today + prior 13 days) for MOM project-work section. */
+function getMomProjectWorkLast14DaysRange() {
+  const today = startOfTodayDate();
+  const start = startOfTodayDate();
+  start.setDate(start.getDate() - 13);
+  return {
+    startKey: formatLocalDateValue(start),
+    endKey: formatLocalDateValue(today)
+  };
+}
+
+/**
+ * Exact Type SAP / Infra tickets completed in the last 14 days.
+ * Excludes Daily - SAP / Daily - Infra. Uses effective completion date.
+ */
+function collectMomProjectWorkLast14Days() {
+  const range = getMomProjectWorkLast14DaysRange();
+  return readTickets()
+    .filter((ticket) => {
+      const type = ticket?.Type;
+      if (!isExactSapType(type) && !isExactInfraType(type)) return false;
+      return isTicketCompletedInDateRange(ticket, range);
+    })
+    .sort((a, b) => {
+      const byDate = String(ticketCompletionSortKey(b) || "").localeCompare(String(ticketCompletionSortKey(a) || ""));
+      if (byDate) return byDate;
+      return cleanText(a?.Task).localeCompare(cleanText(b?.Task));
+    });
+}
+
+function formatMomProjectCompletedDate(ticket) {
+  const key = ticketCompletionDateKey(ticket);
+  if (key) return formatMomFieldDate(key);
+  const stamp = deriveEffectiveCompletionStamp(ticket);
+  if (stamp) return formatCompletionStamp(stamp) || formatMomFieldDate(stamp);
+  return formatMomFieldDate(ticket?.["End date"]);
+}
+
+function buildMomProjectWorkHtmlBlock() {
+  const items = collectMomProjectWorkLast14Days();
+  if (!items.length) {
+    return `<div class="project-empty">No SAP or Infra project work completed in the last 14 days.</div>`;
+  }
+  const rows = items.map((ticket) => `
+      <tr>
+        <td>${escapeHtml(cleanText(ticket?.Task) || "—")}</td>
+        <td>${escapeHtml(cleanText(ticket?.Type) || "—")}</td>
+        <td>${escapeHtml(cleanText(ticket?.Owner) || "—")}</td>
+        <td>${escapeHtml(formatMomProjectCompletedDate(ticket))}</td>
+        <td>${escapeHtml(cleanText(ticket?.Status) || "—")}</td>
+      </tr>`).join("");
+  return `<table class="project-work" aria-label="Project work last 14 days">
+    <thead>
+      <tr>
+        <th>Task</th>
+        <th>Type</th>
+        <th>Owner</th>
+        <th>Completed</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>${rows}
+    </tbody>
+  </table>`;
+}
+
+function buildMomCompactHeaderHtml(details) {
+  const priorityLabel = details.PriorityLabel || formatPriorityLabel(details.Priority) || "—";
+  const chip = (label, value) => `
+      <div class="meta-chip">
+        <span class="meta-chip-label">${escapeHtml(label)}</span>
+        <span class="meta-chip-value">${escapeHtml(value || "—")}</span>
+      </div>`;
+  return `<div class="meta-compact" aria-label="MOM details">
+    <div class="meta-row">
+      ${chip("Task", details.Task || "—")}
+      ${chip("Type", details.Type || "MOM")}
+      ${chip("Status", details.Status || "—")}
+      ${chip("Priority", priorityLabel)}
+    </div>
+    <div class="meta-row">
+      ${chip("Owner", details.Owner || "—")}
+      ${chip("Raised By", details["Raised By"] || "—")}
+      ${chip("Start", formatMomFieldDate(details["Start date"]))}
+      ${chip("End", formatMomFieldDate(details["End date"]))}
+      ${chip("Milestone", formatMomFieldDate(details.Milestone))}
+    </div>
+  </div>`;
+}
+
 function buildMomPrintHtml(details) {
   const logoUrl = (() => {
     try {
@@ -4154,23 +4244,8 @@ function buildMomPrintHtml(details) {
   })();
   const title = details.Task ? `MOM — ${details.Task}` : "Minutes of Meeting";
   const notesBlock = buildMomNotesHtmlBlock(details);
-
-  const priorityLabel = details.PriorityLabel || formatPriorityLabel(details.Priority) || "—";
-  const rows = [
-    ["Task", details.Task || "—"],
-    ["Type", details.Type || "MOM"],
-    ["Status", details.Status || "—"],
-    ["Priority", priorityLabel],
-    ["Owner", details.Owner || "—"],
-    ["Raised By", details["Raised By"] || "—"],
-    ["Start Date", formatMomFieldDate(details["Start date"])],
-    ["End Date", formatMomFieldDate(details["End date"])],
-    ["Milestone", formatMomFieldDate(details.Milestone)]
-  ].map(([label, value]) => `
-      <tr>
-        <th>${escapeHtml(label)}</th>
-        <td>${escapeHtml(value)}</td>
-      </tr>`).join("");
+  const headerBlock = buildMomCompactHeaderHtml(details);
+  const projectWorkBlock = buildMomProjectWorkHtmlBlock();
 
   return `<!DOCTYPE html>
 <html lang="en"><head>
@@ -4190,23 +4265,39 @@ function buildMomPrintHtml(details) {
   .brand-logo { height: 42px; width: auto; }
   .brand-text { font-size: 13px; color: #64748b; }
   h1 { margin: 8px 0 4px; font-size: 22px; color: #0f172a; }
-  .subtitle { margin: 0 0 16px; color: #64748b; font-size: 12px; }
-  table.meta {
-    width: 100%;
-    border-collapse: collapse;
-    margin-bottom: 18px;
-  }
-  table.meta th, table.meta td {
+  .subtitle { margin: 0 0 12px; color: #64748b; font-size: 12px; }
+  .meta-compact {
     border: 1px solid #cbd5e1;
-    padding: 8px 10px;
-    text-align: left;
-    vertical-align: top;
-  }
-  table.meta th {
-    width: 28%;
+    border-radius: 6px;
     background: #f8fafc;
-    color: #475569;
-    font-weight: 600;
+    padding: 8px 10px;
+    margin-bottom: 14px;
+  }
+  .meta-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 6px 12px;
+  }
+  .meta-row + .meta-row {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid #e2e8f0;
+  }
+  .meta-chip { min-width: 0; }
+  .meta-chip-label {
+    display: block;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #64748b;
+    margin-bottom: 1px;
+  }
+  .meta-chip-value {
+    display: block;
+    font-size: 12px;
+    color: #0f172a;
+    word-break: break-word;
   }
   h2 {
     margin: 0 0 8px;
@@ -4215,6 +4306,7 @@ function buildMomPrintHtml(details) {
     letter-spacing: 0.04em;
     color: #334155;
   }
+  .section { margin-top: 16px; }
   .notes-body {
     border: 1px solid #cbd5e1;
     border-radius: 6px;
@@ -4244,6 +4336,32 @@ function buildMomPrintHtml(details) {
     color: #64748b;
   }
   .notes-body img { max-width: 100%; height: auto; }
+  table.project-work {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 2px;
+  }
+  table.project-work th,
+  table.project-work td {
+    border: 1px solid #cbd5e1;
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+  }
+  table.project-work th {
+    background: #f8fafc;
+    color: #475569;
+    font-weight: 600;
+    font-size: 11px;
+  }
+  table.project-work td { font-size: 11px; }
+  .project-empty {
+    border: 1px dashed #cbd5e1;
+    border-radius: 6px;
+    padding: 10px 12px;
+    color: #64748b;
+    background: #fff;
+  }
   .meta-footer { margin-top: 18px; color: #94a3b8; font-size: 10px; }
   .actions { margin-top: 16px; }
   .actions button {
@@ -4266,10 +4384,13 @@ function buildMomPrintHtml(details) {
   </div>
   <h1>Minutes of Meeting</h1>
   <p class="subtitle">MOM summary from Edit Ticket</p>
-  <table class="meta" aria-label="MOM details">${rows}
-  </table>
+  ${headerBlock}
   <h2>Notes</h2>
   ${notesBlock}
+  <div class="section">
+    <h2>Project work — last 14 days</h2>
+    ${projectWorkBlock}
+  </div>
   <p class="meta-footer">Generated ${escapeHtml(new Date().toLocaleString())}</p>
   <div class="actions">
     <button type="button" onclick="window.print()">Print / Save as PDF</button>
