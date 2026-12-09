@@ -3975,22 +3975,89 @@ function getMomNotesPlainText(details) {
   return normalizeMomNotesLineBreaks(fromHtml) || "";
 }
 
-/** Render notes as separate lines for PDF (matches ticket editor line breaks). */
-function buildMomNotesHtmlBlock(details) {
+/** Safe inline notes HTML for MOM print: text + <br> + <s> only (strike decoration). */
+function sanitizeMomNotesInlineHtml(html) {
+  const source = collapseNotesRichHtml(String(html || "").trim());
+  if (!source) return "";
+  const doc = new DOMParser().parseFromString(`<div>${source}</div>`, "text/html");
+  const walk = (node) => {
+    if (!node) return "";
+    if (node.nodeType === Node.TEXT_NODE) {
+      return escapeHtml(String(node.nodeValue || "").replace(/\u00a0/g, " "));
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const tag = String(node.tagName || "").toLowerCase();
+    if (tag === "br") return "<br>";
+    if (tag === "script" || tag === "style" || tag === "img") return "";
+    const inner = [...node.childNodes].map(walk).join("");
+    if (tag === "s" || tag === "strike" || tag === "del" || nodeHasStrikeDecoration(node)) {
+      return inner ? `<s>${inner}</s>` : "";
+    }
+    return inner;
+  };
+  return collapseNotesRichHtml(walk(doc.body.firstChild));
+}
+
+/** Rich notes for MOM Print — same <s> strike source as the ticket remarks UI. */
+function getMomNotesRichHtml(details) {
+  let rich = "";
+  if (details?.NotesHtml) {
+    const parts = parseNotesHtmlParts(details.NotesHtml);
+    rich = sanitizeMomNotesInlineHtml(parts.textHtml || "");
+  }
+  if (rich && /<s[\s>]/i.test(rich)) return rich;
+
   const plain = getMomNotesPlainText(details);
-  if (!plain) {
+  if (!plain) return rich || "";
+  // Fallback: plain lines + optional ~~markdown~~ strike markers.
+  return escapeHtml(plain)
+    .replace(/\n/g, "<br>")
+    .replace(/~~([^~\n<]+)~~/g, "<s>$1</s>");
+}
+
+/** Plain notes for mailto — mark struck spans as ~~text~~ (clients can't CSS-strike). */
+function getMomNotesPlainTextWithStrike(details) {
+  const rich = getMomNotesRichHtml(details);
+  if (!rich || !/<s[\s>]/i.test(rich)) {
+    return getMomNotesPlainText(details);
+  }
+  const doc = new DOMParser().parseFromString(`<div>${rich}</div>`, "text/html");
+  const walk = (node) => {
+    if (!node) return "";
+    if (node.nodeType === Node.TEXT_NODE) {
+      return String(node.nodeValue || "").replace(/\u00a0/g, " ");
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const tag = String(node.tagName || "").toLowerCase();
+    if (tag === "br") return "\n";
+    const inner = [...node.childNodes].map(walk).join("");
+    if (tag === "s" || tag === "strike" || tag === "del") {
+      return inner ? `~~${inner}~~` : "";
+    }
+    return inner;
+  };
+  return normalizeMomNotesLineBreaks(walk(doc.body.firstChild)) || getMomNotesPlainText(details);
+}
+
+/** Render notes as separate lines for PDF (matches ticket editor line breaks + strike). */
+function buildMomNotesHtmlBlock(details) {
+  const rich = getMomNotesRichHtml(details);
+  if (!rich) {
     return `<div class="notes-body">—</div>`;
   }
-  // One block per line so numbered items never club in print/PDF.
-  const linesHtml = plain
-    .split("\n")
-    .map((line) => `<div class="notes-line">${escapeHtml(line) || "&nbsp;"}</div>`)
+  // One block per line so numbered items never club; keep inline <s> on struck text.
+  const linesHtml = rich
+    .split(/<br\s*\/?>/i)
+    .map((line) => {
+      const content = String(line || "").trim() ? line : "&nbsp;";
+      return `<div class="notes-line">${content}</div>`;
+    })
     .join("");
   return `<div class="notes-body">${linesHtml}</div>`;
 }
 
 function buildMomPlainSummary(details) {
-  const notes = getMomNotesPlainText(details) || "—";
+  const notes = getMomNotesPlainTextWithStrike(details) || "—";
   const priorityLabel = details.PriorityLabel || formatPriorityLabel(details.Priority) || "—";
   return [
     "Minutes of Meeting (MOM)",
@@ -4096,8 +4163,21 @@ function buildMomPrintHtml(details) {
     white-space: pre-wrap;
     word-break: break-word;
     min-height: 1.45em;
+    line-height: 1.45;
   }
   .notes-body .notes-line + .notes-line { margin-top: 0.15em; }
+  .notes-body s,
+  .notes-body del,
+  .notes-body strike {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    line-height: inherit;
+    vertical-align: baseline;
+    text-decoration: line-through;
+    text-decoration-thickness: 1.5px;
+    color: #64748b;
+  }
   .notes-body img { max-width: 100%; height: auto; }
   .meta-footer { margin-top: 18px; color: #94a3b8; font-size: 10px; }
   .actions { margin-top: 16px; }
