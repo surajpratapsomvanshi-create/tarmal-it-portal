@@ -3595,7 +3595,12 @@ body:not(.sidebar-collapsed) .ribbon-low-stock-slot {
 .kanban-card-remarks s,
 .presentation-card-remarks s,
 .dashboard-recent-remarks s,
-.latest-remarks s {
+.latest-remarks s,
+.remarks-popover-body s {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  line-height: inherit;
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;
   color: var(--muted);
