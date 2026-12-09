@@ -342,18 +342,18 @@ const ticketMultiFilters = [
 ];
 
 const projectMultiFilters = [
-  { panel: projectStatusFilterPanel, trigger: projectStatusFilterTrigger, defaultLabel: "All statuses", getValues: (ticket) => ticket.Status },
-  { panel: projectOwnerFilterPanel, trigger: projectOwnerFilterTrigger, defaultLabel: "All owners", getValues: (ticket) => ticket.Owner },
-  { panel: projectRaisedByFilterPanel, trigger: projectRaisedByFilterTrigger, defaultLabel: "All requesters", getValues: (ticket) => ticket["Raised By"] },
-  { panel: projectTypeFilterPanel, trigger: projectTypeFilterTrigger, defaultLabel: "All project types", getValues: (ticket) => ticket.Type, staticOptions: ["SAP", "Infra", "MOM"] },
-  { panel: projectPriorityFilterPanel, trigger: projectPriorityFilterTrigger, defaultLabel: "All priorities", getValues: (ticket) => ticket.Priority, labelFormatter: formatPriorityLabel }
+  { panel: projectStatusFilterPanel, trigger: projectStatusFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Status },
+  { panel: projectOwnerFilterPanel, trigger: projectOwnerFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Owner },
+  { panel: projectRaisedByFilterPanel, trigger: projectRaisedByFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket["Raised By"] },
+  { panel: projectTypeFilterPanel, trigger: projectTypeFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Type, staticOptions: ["SAP", "Infra", "MOM"] },
+  { panel: projectPriorityFilterPanel, trigger: projectPriorityFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Priority, labelFormatter: formatPriorityLabel }
 ];
 
 const presentationMultiFilters = [
   {
     panel: presentationTypeFilterPanel,
     trigger: presentationTypeFilterTrigger,
-    defaultLabel: "All types",
+    defaultLabel: "All",
     staticOptions: ["SAP", "Infra", "MOM"],
     onChange: () => {
       selectedPresentationTypes = getActivePresentationTypeFilters();
@@ -5950,7 +5950,7 @@ function setTicketSavedViewMenuOpen(open) {
 
 /** Close all ticket toolbar/row popovers except the one about to open. */
 function closeTicketExclusivePopovers(except = null) {
-  if (except !== "filters") setTicketAdvancedFiltersOpen(false);
+  if (except !== "filters") closeAllFiltersMegaMenus();
   if (except !== "saved-view-menu") setTicketSavedViewMenuOpen(false);
   if (except !== "multi-filter" && typeof closeMultiFilterPanels === "function") {
     closeMultiFilterPanels();
@@ -6016,15 +6016,26 @@ function deleteTicketSavedView(name) {
   setStatus("ok", `Deleted view “${target}”`);
 }
 
-function setTicketAdvancedFiltersOpen(open) {
-  const panel = document.querySelector("#ticketAdvancedFilters");
-  const toggle = document.querySelector("#toggleTicketAdvancedFilters");
+function filtersHoverCapable() {
+  try {
+    return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  } catch {
+    return false;
+  }
+}
+
+function filtersPanelHasNestedOpen(panel) {
+  if (!panel) return false;
+  return [...panel.querySelectorAll(".multi-select-panel")]
+    .some((entry) => entry && !entry.hidden);
+}
+
+function setFiltersMegaOpen(toggle, panel, open) {
   if (!panel || !toggle) return;
   panel.hidden = !open;
   toggle.setAttribute("aria-expanded", open ? "true" : "false");
   toggle.classList.toggle("is-open", open);
   if (!open) {
-    // Close only nested menus inside the mega pane (leave Status toolbar alone).
     panel.querySelectorAll(".multi-select-panel").forEach((nested) => {
       nested.hidden = true;
     });
@@ -6034,26 +6045,36 @@ function setTicketAdvancedFiltersOpen(open) {
   }
 }
 
-function ticketFiltersHoverCapable() {
-  try {
-    return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-  } catch {
-    return false;
-  }
+function closeAllFiltersMegaMenus(exceptPanel = null) {
+  document.querySelectorAll(".ticket-filters-control").forEach((control) => {
+    const toggle = control.querySelector(".filters-trigger-btn");
+    const panel = control.querySelector(".filters-mega, .filters-popover");
+    if (!toggle || !panel || panel === exceptPanel) return;
+    setFiltersMegaOpen(toggle, panel, false);
+  });
 }
 
-function ticketFiltersPanelHasNestedOpen(panel) {
-  if (!panel) return false;
-  return [...panel.querySelectorAll(".multi-select-panel")]
-    .some((entry) => entry && !entry.hidden);
-}
-
-function initTicketFilterChrome() {
-  const toggle = document.querySelector("#toggleTicketAdvancedFilters");
+function setTicketAdvancedFiltersOpen(open) {
   const panel = document.querySelector("#ticketAdvancedFilters");
-  const control = toggle?.closest(".ticket-filters-control");
-  let filtersHoverTimer = null;
+  const toggle = document.querySelector("#toggleTicketAdvancedFilters");
+  if (!open) {
+    closeAllFiltersMegaMenus();
+    return;
+  }
+  closeAllFiltersMegaMenus(panel);
+  setFiltersMegaOpen(toggle, panel, true);
+}
 
+function initFiltersMegaControl(toggle) {
+  const panelId = toggle?.getAttribute("aria-controls");
+  const panel = panelId
+    ? document.getElementById(panelId)
+    : toggle?.closest(".ticket-filters-control")?.querySelector(".filters-mega, .filters-popover");
+  const control = toggle?.closest(".ticket-filters-control");
+  if (!toggle || !panel || !control || control.dataset.filtersMegaBound === "1") return;
+  control.dataset.filtersMegaBound = "1";
+
+  let filtersHoverTimer = null;
   const clearFiltersHoverTimer = () => {
     if (filtersHoverTimer) {
       clearTimeout(filtersHoverTimer);
@@ -6061,72 +6082,96 @@ function initTicketFilterChrome() {
     }
   };
 
-  const openFiltersFromHover = () => {
-    if (!panel?.hidden) return;
+  const openFromHover = () => {
+    if (!panel.hidden) return;
     closeTicketExclusivePopovers("filters");
-    setTicketAdvancedFiltersOpen(true);
+    closeAllFiltersMegaMenus(panel);
+    setFiltersMegaOpen(toggle, panel, true);
   };
 
-  const closeFiltersFromHover = () => {
-    if (!panel || panel.hidden) return;
-    // Keep open while a nested multi-select is expanded or focus is inside.
-    if (ticketFiltersPanelHasNestedOpen(panel)) return;
+  const closeFromHover = () => {
+    if (panel.hidden) return;
+    if (filtersPanelHasNestedOpen(panel)) return;
     if (panel.contains(document.activeElement) || toggle === document.activeElement) return;
-    setTicketAdvancedFiltersOpen(false);
+    setFiltersMegaOpen(toggle, panel, false);
   };
 
-  // Desktop: open on hover over trigger or panel (mouse bridge via ::before).
-  control?.addEventListener("pointerenter", (event) => {
+  control.addEventListener("pointerenter", (event) => {
     if (event.pointerType && event.pointerType !== "mouse") return;
-    if (!ticketFiltersHoverCapable()) return;
+    if (!filtersHoverCapable()) return;
     clearFiltersHoverTimer();
-    filtersHoverTimer = setTimeout(openFiltersFromHover, 60);
+    filtersHoverTimer = setTimeout(openFromHover, 60);
   });
 
-  control?.addEventListener("pointerleave", (event) => {
+  control.addEventListener("pointerleave", (event) => {
     if (event.pointerType && event.pointerType !== "mouse") return;
-    if (!ticketFiltersHoverCapable()) return;
+    if (!filtersHoverCapable()) return;
     clearFiltersHoverTimer();
-    filtersHoverTimer = setTimeout(closeFiltersFromHover, 160);
+    filtersHoverTimer = setTimeout(closeFromHover, 160);
   });
 
-  // Touch / coarse pointer: tap trigger to toggle. Fine+hover: click keeps open
-  // (does not immediately close after hover-open).
-  toggle?.addEventListener("click", (event) => {
+  toggle.addEventListener("click", (event) => {
     event.stopPropagation();
     clearFiltersHoverTimer();
-    if (ticketFiltersHoverCapable()) {
-      if (panel?.hidden) {
+    if (filtersHoverCapable()) {
+      if (panel.hidden) {
         closeTicketExclusivePopovers("filters");
-        setTicketAdvancedFiltersOpen(true);
+        closeAllFiltersMegaMenus(panel);
+        setFiltersMegaOpen(toggle, panel, true);
       }
       return;
     }
-    const willOpen = Boolean(panel?.hidden);
-    if (willOpen) closeTicketExclusivePopovers("filters");
-    setTicketAdvancedFiltersOpen(willOpen);
+    const willOpen = Boolean(panel.hidden);
+    if (willOpen) {
+      closeTicketExclusivePopovers("filters");
+      closeAllFiltersMegaMenus(panel);
+    }
+    setFiltersMegaOpen(toggle, panel, willOpen);
   });
 
-  // Keep Filters open for in-pane interactions (grid, My Focus, nested menus).
-  panel?.addEventListener("mousedown", (event) => event.stopPropagation());
-  panel?.addEventListener("click", (event) => event.stopPropagation());
-  panel?.addEventListener("pointerdown", (event) => event.stopPropagation());
+  panel.addEventListener("mousedown", (event) => event.stopPropagation());
+  panel.addEventListener("click", (event) => event.stopPropagation());
+  panel.addEventListener("pointerdown", (event) => event.stopPropagation());
 
   document.addEventListener("click", (event) => {
-    if (!panel || panel.hidden) return;
+    if (panel.hidden) return;
     const target = event.target;
-    if (control?.contains(target) || panel.contains(target)) return;
-    // Keep open while interacting with nested multi-select menus (incl. portaled).
+    if (control.contains(target) || panel.contains(target)) return;
     if (target?.closest?.(".multi-select-panel, .multi-select")) return;
-    setTicketAdvancedFiltersOpen(false);
+    setFiltersMegaOpen(toggle, panel, false);
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && panel && !panel.hidden) {
-      setTicketAdvancedFiltersOpen(false);
-      toggle?.focus();
+    if (event.key === "Escape" && !panel.hidden) {
+      setFiltersMegaOpen(toggle, panel, false);
+      toggle.focus();
     }
   });
+}
+
+function initAllFiltersMegaMenus() {
+  document.querySelectorAll(".filters-trigger-btn[aria-controls]").forEach((toggle) => {
+    initFiltersMegaControl(toggle);
+  });
+}
+
+function syncSelectFilterPillStates(root = document) {
+  root.querySelectorAll(".ticket-filters--modern .filter-pill, .performance-filter-pills .filter-pill").forEach((pill) => {
+    const select = pill.querySelector("select");
+    if (!select) return;
+    const value = String(select.value || "").trim();
+    const isDefault = !value || value === "all" || value === "All";
+    pill.classList.toggle("is-active", !isDefault);
+  });
+  root.querySelectorAll(".ticket-filters--modern .filter-search-modern").forEach((wrap) => {
+    const input = wrap.querySelector("input[type='search'], input:not([type])");
+    if (!input) return;
+    wrap.classList.toggle("is-active", Boolean(String(input.value || "").trim()));
+  });
+}
+
+function initTicketFilterChrome() {
+  initAllFiltersMegaMenus();
 
   ticketSearchFilter?.addEventListener("input", () => syncTicketFilterPillStates());
   ticketSortFilter?.addEventListener("change", () => syncTicketFilterPillStates());
@@ -6202,7 +6247,8 @@ function initMultiFilterControls() {
       if (willOpen) {
         // Owner/Type/etc. live inside #ticketAdvancedFilters — keep that pane open.
         const nestedInFilters = Boolean(
-          trigger.closest("#ticketAdvancedFilters") || panel.closest("#ticketAdvancedFilters")
+          trigger.closest(".filters-mega, #ticketAdvancedFilters")
+          || panel.closest(".filters-mega, #ticketAdvancedFilters")
         );
         closeTicketExclusivePopovers(nestedInFilters ? "filters" : "multi-filter");
       }
@@ -14316,6 +14362,66 @@ function bindClearTicketFiltersButtons() {
   clearProjectFilters?.addEventListener("click", () => {
     resetProjectFilters();
     scheduleRenderTickets({ immediate: true });
+  });
+
+  document.querySelector("#clearKanbanFilters")?.addEventListener("click", () => {
+    if (kanbanSearchFilter) kanbanSearchFilter.value = "";
+    if (kanbanOwnerFilter) kanbanOwnerFilter.value = "";
+    if (kanbanPriorityFilter) kanbanPriorityFilter.value = "";
+    if (kanbanShowCompleted) kanbanShowCompleted.checked = false;
+    syncSelectFilterPillStates();
+    scheduleRenderTickets({ immediate: true });
+  });
+
+  document.querySelector("#clearPresentationFilters")?.addEventListener("click", () => {
+    if (presentationSearchFilter) presentationSearchFilter.value = "";
+    if (presentationOwnerFilter) presentationOwnerFilter.value = "all";
+    if (presentationPriorityFilter) presentationPriorityFilter.value = "all";
+    selectedPresentationOwner = "all";
+    selectedPresentationPriority = "all";
+    selectedPresentationPeriod = "all";
+    if (presentationTypeFilterPanel) {
+      presentationTypeFilterPanel.querySelectorAll("input[type='checkbox']").forEach((input) => {
+        input.checked = false;
+      });
+      updateMultiFilterLabel(
+        presentationTypeFilterTrigger,
+        presentationTypeFilterPanel,
+        "All"
+      );
+    }
+    selectedPresentationTypes = typeof getActivePresentationTypeFilters === "function"
+      ? getActivePresentationTypeFilters()
+      : [];
+    presentationPeriodFilters?.querySelectorAll("[data-period]").forEach((chip) => {
+      chip.classList.toggle("is-active", chip.dataset.period === "all");
+    });
+    const customRange = document.querySelector("#presentationCustomRange");
+    if (customRange) customRange.hidden = true;
+    if (presentationDateFrom) presentationDateFrom.value = "";
+    if (presentationDateTo) presentationDateTo.value = "";
+    syncSelectFilterPillStates();
+    if (typeof schedulePresentationViewRender === "function") schedulePresentationViewRender();
+  });
+
+  document.querySelector("#clearPerformanceFilters")?.addEventListener("click", () => {
+    if (performanceOwnerFilter) performanceOwnerFilter.value = "";
+    if (performanceTypeFilter) performanceTypeFilter.value = "";
+    if (typeof setSelectedPerformancePeriod === "function") setSelectedPerformancePeriod("today");
+    else selectedPerformancePeriod = "today";
+    syncSelectFilterPillStates();
+    if (typeof renderPerformance === "function") {
+      try { renderPerformance(typeof getValidTickets === "function" ? getValidTickets() : []); } catch { /* ignore */ }
+    }
+  });
+
+  document.addEventListener("change", (event) => {
+    const select = event.target?.closest?.(".ticket-filters--modern select, .performance-filter-pills select");
+    if (select) syncSelectFilterPillStates(select.closest(".ticket-filters--modern, .performance-filter-pills") || document);
+  });
+  document.addEventListener("input", (event) => {
+    const search = event.target?.closest?.(".ticket-filters--modern .filter-search-modern input");
+    if (search) syncSelectFilterPillStates(search.closest(".ticket-filters--modern") || document);
   });
 }
 

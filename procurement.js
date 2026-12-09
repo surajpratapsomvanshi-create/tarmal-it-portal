@@ -1408,6 +1408,12 @@ function initProcurementModule() {
     .filter(Boolean)
     .forEach((control) => control.addEventListener("input", renderProcurement));
 
+  document.querySelector("#clearProcurementFilters")?.addEventListener("click", () => {
+    if (procurementSearchFilter) procurementSearchFilter.value = "";
+    if (procurementStatusFilter) procurementStatusFilter.value = "";
+    renderProcurement();
+  });
+
   procurementRows.addEventListener("click", (event) => {
     const quotesBtn = event.target.closest("[data-procurement-quotes]");
     if (quotesBtn) {

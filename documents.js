@@ -923,6 +923,12 @@ function initDocumentsModule() {
     .filter(Boolean)
     .forEach((control) => control.addEventListener("input", renderDocuments));
 
+  document.querySelector("#clearDocumentFilters")?.addEventListener("click", () => {
+    if (documentSearchFilter) documentSearchFilter.value = "";
+    if (documentCategoryFilter) documentCategoryFilter.value = "";
+    renderDocuments();
+  });
+
   documentUploadModal?.addEventListener("click", (event) => {
     if (event.target === documentUploadModal) closeDocumentUploadModal();
   });

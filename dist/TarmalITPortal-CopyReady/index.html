@@ -9,14 +9,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=266">
+    <link rel="stylesheet" href="./styles.css?v=267">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=295" defer></script>
-    <script src="./assets.js?v=47" defer></script>
-    <script src="./documents.js?v=13" defer></script>
-    <script src="./procurement.js?v=7" defer></script>
+    <script src="./app.js?v=296" defer></script>
+    <script src="./assets.js?v=48" defer></script>
+    <script src="./documents.js?v=14" defer></script>
+    <script src="./procurement.js?v=8" defer></script>
   </head>
   <body class="view-focus">
     <script>Auth.requireLogin();</script>
@@ -338,18 +338,21 @@
                   <button class="performance-period-chip" type="button" data-period="all">All Time</button>
                 </div>
               </div>
-              <label class="field performance-owner-field">
-                <span>Employee</span>
-                <select id="performanceOwnerFilter">
-                  <option value="">All employees</option>
-                </select>
-              </label>
-              <label class="field performance-type-field">
-                <span>Type</span>
-                <select id="performanceTypeFilter">
-                  <option value="">All types</option>
-                </select>
-              </label>
+              <div class="performance-filter-pills">
+                <label class="filter-pill filter-field performance-owner-field" data-filter-pill="employee">
+                  <span class="filter-pill-label">Employee:</span>
+                  <select id="performanceOwnerFilter">
+                    <option value="">All</option>
+                  </select>
+                </label>
+                <label class="filter-pill filter-field performance-type-field" data-filter-pill="type">
+                  <span class="filter-pill-label">Type:</span>
+                  <select id="performanceTypeFilter">
+                    <option value="">All</option>
+                  </select>
+                </label>
+                <button class="filter-reset-link" id="clearPerformanceFilters" type="button">Reset</button>
+              </div>
             </div>
           </aside>
 
@@ -650,62 +653,85 @@
                 </div>
               </div>
 
-              <div class="ticket-filters" aria-label="Project filters">
-                <label class="field filter-field filter-search">
-                  <span>Search</span>
-                  <input id="projectSearchFilter" type="search" placeholder="Task, remarks, requester...">
-                </label>
-                <div class="field filter-field">
-                  <span>Status</span>
-                  <div class="multi-select" data-default-label="All statuses">
-                    <button class="multi-select-trigger" id="projectStatusFilterTrigger" type="button" aria-expanded="false">All statuses</button>
-                    <div class="multi-select-panel" id="projectStatusFilterPanel" hidden></div>
+              <div class="ticket-filters ticket-filters--modern" aria-label="Project filters">
+                <div class="ticket-filter-primary">
+                  <div class="filter-toolbar-group filter-toolbar-group--search">
+                    <label class="filter-search-modern filter-search">
+                      <span class="filter-search-glyph" aria-hidden="true"></span>
+                      <span class="filter-search-sr">Search</span>
+                      <input id="projectSearchFilter" type="search" placeholder="Search projects…">
+                    </label>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--primary">
+                    <div class="filter-pill filter-field" data-filter-pill="status">
+                      <span class="filter-pill-label">Status:</span>
+                      <div class="multi-select" data-default-label="All">
+                        <button class="multi-select-trigger" id="projectStatusFilterTrigger" type="button" aria-expanded="false">All</button>
+                        <div class="multi-select-panel" id="projectStatusFilterPanel" hidden></div>
+                      </div>
+                    </div>
+                    <label class="filter-pill filter-field filter-pill--sort" data-filter-pill="sort">
+                      <span class="filter-pill-label">Sort:</span>
+                      <select id="projectSortFilter">
+                        <option value="recent">Most recent start date</option>
+                        <option value="sheet">Row order (newest first)</option>
+                        <option value="oldest">Oldest date</option>
+                        <option value="priority-desc">Priority high to low</option>
+                        <option value="priority-asc">Priority low to high</option>
+                        <option value="task">Task A-Z</option>
+                        <option value="sap-status">SAP — completed, in progress, not started</option>
+                        <option value="infra-status">Infra — completed, in progress, not started</option>
+                        <option value="milestone-open-desc" selected>Today's milestone first, then newest milestone</option>
+                        <option value="important-remarks-first">Important remarks first, then milestone</option>
+                      </select>
+                    </label>
+                    <button class="filter-reset-link" id="clearProjectFilters" type="button">Reset</button>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--end">
+                    <div class="ticket-filters-control ticket-filters-control--end">
+                      <button class="filters-trigger-btn" id="toggleProjectAdvancedFilters" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="projectAdvancedFilters">
+                        <span class="filters-trigger-label">Filters</span>
+                        <span class="filters-trigger-chevron" aria-hidden="true"></span>
+                      </button>
+                      <div class="filters-popover filters-mega filters-popover--end" id="projectAdvancedFilters" role="dialog" aria-label="More project filters" hidden>
+                        <div class="filters-mega-grid">
+                          <div class="filters-mega-item filter-field" data-filter-pill="owner">
+                            <span class="filters-mega-title">Owner</span>
+                            <p class="filters-mega-hint">Who owns the project</p>
+                            <div class="multi-select" data-default-label="All">
+                              <button class="multi-select-trigger" id="projectOwnerFilterTrigger" type="button" aria-expanded="false">All</button>
+                              <div class="multi-select-panel" id="projectOwnerFilterPanel" hidden></div>
+                            </div>
+                          </div>
+                          <div class="filters-mega-item filter-field" data-filter-pill="raised-by">
+                            <span class="filters-mega-title">Raised By</span>
+                            <p class="filters-mega-hint">Who requested the work</p>
+                            <div class="multi-select" data-default-label="All">
+                              <button class="multi-select-trigger" id="projectRaisedByFilterTrigger" type="button" aria-expanded="false">All</button>
+                              <div class="multi-select-panel" id="projectRaisedByFilterPanel" hidden></div>
+                            </div>
+                          </div>
+                          <div class="filters-mega-item filter-field" data-filter-pill="type">
+                            <span class="filters-mega-title">Type</span>
+                            <p class="filters-mega-hint">SAP, Infra, or MOM</p>
+                            <div class="multi-select" data-default-label="All">
+                              <button class="multi-select-trigger" id="projectTypeFilterTrigger" type="button" aria-expanded="false">All</button>
+                              <div class="multi-select-panel" id="projectTypeFilterPanel" hidden></div>
+                            </div>
+                          </div>
+                          <div class="filters-mega-item filter-field" data-filter-pill="priority">
+                            <span class="filters-mega-title">Priority</span>
+                            <p class="filters-mega-hint">Urgency of the work</p>
+                            <div class="multi-select" data-default-label="All">
+                              <button class="multi-select-trigger" id="projectPriorityFilterTrigger" type="button" aria-expanded="false">All</button>
+                              <div class="multi-select-panel" id="projectPriorityFilterPanel" hidden></div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
-                <div class="field filter-field">
-                  <span>Owner</span>
-                  <div class="multi-select" data-default-label="All owners">
-                    <button class="multi-select-trigger" id="projectOwnerFilterTrigger" type="button" aria-expanded="false">All owners</button>
-                    <div class="multi-select-panel" id="projectOwnerFilterPanel" hidden></div>
-                  </div>
-                </div>
-                <div class="field filter-field">
-                  <span>Raised By</span>
-                  <div class="multi-select" data-default-label="All requesters">
-                    <button class="multi-select-trigger" id="projectRaisedByFilterTrigger" type="button" aria-expanded="false">All requesters</button>
-                    <div class="multi-select-panel" id="projectRaisedByFilterPanel" hidden></div>
-                  </div>
-                </div>
-                <div class="field filter-field">
-                  <span>Type</span>
-                  <div class="multi-select" data-default-label="All project types">
-                    <button class="multi-select-trigger" id="projectTypeFilterTrigger" type="button" aria-expanded="false">All project types</button>
-                    <div class="multi-select-panel" id="projectTypeFilterPanel" hidden></div>
-                  </div>
-                </div>
-                <div class="field filter-field">
-                  <span>Priority</span>
-                  <div class="multi-select" data-default-label="All priorities">
-                    <button class="multi-select-trigger" id="projectPriorityFilterTrigger" type="button" aria-expanded="false">All priorities</button>
-                    <div class="multi-select-panel" id="projectPriorityFilterPanel" hidden></div>
-                  </div>
-                </div>
-                <label class="field filter-field">
-                  <span>Sort by</span>
-                  <select id="projectSortFilter">
-                    <option value="recent">Most recent start date</option>
-                    <option value="sheet">Row order (newest first)</option>
-                    <option value="oldest">Oldest date</option>
-                    <option value="priority-desc">Priority high to low</option>
-                    <option value="priority-asc">Priority low to high</option>
-                    <option value="task">Task A-Z</option>
-                    <option value="sap-status">SAP — completed, in progress, not started</option>
-                    <option value="infra-status">Infra — completed, in progress, not started</option>
-                    <option value="milestone-open-desc" selected>Today's milestone first, then newest milestone</option>
-                    <option value="important-remarks-first">Important remarks first, then milestone</option>
-                  </select>
-                </label>
-                <button class="secondary-button filter-clear clear-filters-button" id="clearProjectFilters" type="button">Clear Filters</button>
               </div>
               <p class="filter-summary" id="projectFilterSummary"></p>
             </div>
@@ -748,51 +774,65 @@
             </div>
             <div class="presentation-hero-collapsible" id="presentationHeroBody">
               <h2 class="presentation-hero-title">Project Presentation</h2>
-              <div class="presentation-filters" id="presentationFilters" role="group" aria-label="Presentation filters">
-                <div class="presentation-filter-field presentation-filter-field--type">
-                  <div class="multi-select" data-default-label="All types">
-                    <button class="multi-select-trigger" id="presentationTypeFilterTrigger" type="button" aria-expanded="false" aria-label="Type">All types</button>
-                    <div class="multi-select-panel" id="presentationTypeFilterPanel" hidden></div>
+              <div class="presentation-filters ticket-filters ticket-filters--modern" id="presentationFilters" role="group" aria-label="Presentation filters">
+                <div class="ticket-filter-primary">
+                  <div class="filter-toolbar-group filter-toolbar-group--search">
+                    <label class="filter-search-modern filter-search presentation-filter-field--search">
+                      <span class="filter-search-glyph" aria-hidden="true"></span>
+                      <span class="filter-search-sr">Search</span>
+                      <input
+                        id="presentationSearchFilter"
+                        type="search"
+                        placeholder="Search tasks…"
+                        aria-label="Search presentation projects"
+                        autocomplete="off"
+                        spellcheck="false"
+                      >
+                    </label>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--primary">
+                    <div class="filter-pill filter-field presentation-filter-field--type" data-filter-pill="type">
+                      <span class="filter-pill-label">Type:</span>
+                      <div class="multi-select" data-default-label="All">
+                        <button class="multi-select-trigger" id="presentationTypeFilterTrigger" type="button" aria-expanded="false" aria-label="Type">All</button>
+                        <div class="multi-select-panel" id="presentationTypeFilterPanel" hidden></div>
+                      </div>
+                    </div>
+                    <label class="filter-pill filter-field presentation-filter-field--owner" data-filter-pill="owner">
+                      <span class="filter-pill-label">Owner:</span>
+                      <select id="presentationOwnerFilter" aria-label="Original Owner">
+                        <option value="all">All</option>
+                        <option value="Bhanu">Bhanu</option>
+                        <option value="Suraj">Suraj</option>
+                      </select>
+                    </label>
+                    <label class="filter-pill filter-field presentation-filter-field--priority" data-filter-pill="priority">
+                      <span class="filter-pill-label">Priority:</span>
+                      <select id="presentationPriorityFilter" aria-label="Priority">
+                        <option value="all">All</option>
+                        <option value="80">High</option>
+                        <option value="20">Low</option>
+                      </select>
+                    </label>
+                    <button class="filter-reset-link" id="clearPresentationFilters" type="button">Reset</button>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--end">
+                    <div class="presentation-period-filters" id="presentationPeriodFilters" role="group" aria-label="Time">
+                      <button class="presentation-period-chip is-active" type="button" data-period="all">All</button>
+                      <button class="presentation-period-chip" type="button" data-period="today">Today</button>
+                      <button class="presentation-period-chip" type="button" data-period="week">Week</button>
+                      <button class="presentation-period-chip" type="button" data-period="month">Month</button>
+                      <button class="presentation-period-chip" type="button" data-period="custom">Custom</button>
+                    </div>
                   </div>
                 </div>
-                <label class="presentation-filter-field presentation-filter-field--owner">
-                  <select id="presentationOwnerFilter" aria-label="Original Owner">
-                    <option value="all">All owners</option>
-                    <option value="Bhanu">Bhanu</option>
-                    <option value="Suraj">Suraj</option>
-                  </select>
-                </label>
-                <label class="presentation-filter-field presentation-filter-field--priority">
-                  <select id="presentationPriorityFilter" aria-label="Priority">
-                    <option value="all">All priorities</option>
-                    <option value="80">High</option>
-                    <option value="20">Low</option>
-                  </select>
-                </label>
-                <label class="presentation-filter-field presentation-filter-field--search">
-                  <input
-                    id="presentationSearchFilter"
-                    type="search"
-                    placeholder="Search tasks…"
-                    aria-label="Search presentation projects"
-                    autocomplete="off"
-                    spellcheck="false"
-                  >
-                </label>
-                <div class="presentation-period-filters" id="presentationPeriodFilters" role="group" aria-label="Time">
-                  <button class="presentation-period-chip is-active" type="button" data-period="all">All</button>
-                  <button class="presentation-period-chip" type="button" data-period="today">Today</button>
-                  <button class="presentation-period-chip" type="button" data-period="week">Week</button>
-                  <button class="presentation-period-chip" type="button" data-period="month">Month</button>
-                  <button class="presentation-period-chip" type="button" data-period="custom">Custom</button>
-                </div>
                 <div class="presentation-custom-range" id="presentationCustomRange" hidden>
-                  <label class="presentation-filter-field">
-                    <span>From</span>
+                  <label class="filter-pill filter-field filter-pill--date">
+                    <span class="filter-pill-label">From:</span>
                     <input type="date" id="presentationDateFrom" aria-label="Custom range start">
                   </label>
-                  <label class="presentation-filter-field">
-                    <span>To</span>
+                  <label class="filter-pill filter-field filter-pill--date">
+                    <span class="filter-pill-label">To:</span>
                     <input type="date" id="presentationDateTo" aria-label="Custom range end">
                   </label>
                 </div>
@@ -828,22 +868,30 @@
                 </div>
               </div>
 
-              <div class="ticket-filters procurement-filters" aria-label="Procurement filters">
-                <label class="field filter-field filter-search">
-                  <span>Search</span>
-                  <input id="procurementSearchFilter" type="search" placeholder="Material, vendor, requester...">
-                </label>
-                <label class="field filter-field">
-                  <span>Status</span>
-                  <select id="procurementStatusFilter">
-                    <option value="">All statuses</option>
-                    <option value="Requested">Requested</option>
-                    <option value="Quoting">Quoting</option>
-                    <option value="Ordered">Ordered</option>
-                    <option value="Received">Received</option>
-                    <option value="Cancelled">Cancelled</option>
-                  </select>
-                </label>
+              <div class="ticket-filters ticket-filters--modern procurement-filters" aria-label="Procurement filters">
+                <div class="ticket-filter-primary">
+                  <div class="filter-toolbar-group filter-toolbar-group--search">
+                    <label class="filter-search-modern filter-search">
+                      <span class="filter-search-glyph" aria-hidden="true"></span>
+                      <span class="filter-search-sr">Search</span>
+                      <input id="procurementSearchFilter" type="search" placeholder="Material, vendor, requester…">
+                    </label>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--primary">
+                    <label class="filter-pill filter-field" data-filter-pill="status">
+                      <span class="filter-pill-label">Status:</span>
+                      <select id="procurementStatusFilter">
+                        <option value="">All</option>
+                        <option value="Requested">Requested</option>
+                        <option value="Quoting">Quoting</option>
+                        <option value="Ordered">Ordered</option>
+                        <option value="Received">Received</option>
+                        <option value="Cancelled">Cancelled</option>
+                      </select>
+                    </label>
+                    <button class="filter-reset-link" id="clearProcurementFilters" type="button">Reset</button>
+                  </div>
+                </div>
               </div>
               <p class="filter-summary" id="procurementFilterSummary"></p>
             </div>
@@ -889,30 +937,38 @@
                 </div>
               </div>
 
-              <div class="kanban-filters" aria-label="Kanban filters">
-            <label class="field filter-field filter-search">
-              <span>Search</span>
-              <input id="kanbanSearchFilter" type="search" placeholder="Task, owner, remarks...">
-            </label>
-            <label class="field filter-field">
-              <span>Owner</span>
-              <select id="kanbanOwnerFilter">
-                <option value="">All owners</option>
-              </select>
-            </label>
-            <label class="field filter-field">
-              <span>Priority</span>
-              <select id="kanbanPriorityFilter">
-                <option value="">All priorities</option>
-                <option value="80">High</option>
-                <option value="20">Low</option>
-              </select>
-            </label>
-            <label class="field filter-field kanban-toggle-field">
-              <span>Show completed</span>
-              <input id="kanbanShowCompleted" type="checkbox">
-            </label>
-          </div>
+              <div class="kanban-filters ticket-filters ticket-filters--modern" aria-label="Kanban filters">
+                <div class="ticket-filter-primary">
+                  <div class="filter-toolbar-group filter-toolbar-group--search">
+                    <label class="filter-search-modern filter-search">
+                      <span class="filter-search-glyph" aria-hidden="true"></span>
+                      <span class="filter-search-sr">Search</span>
+                      <input id="kanbanSearchFilter" type="search" placeholder="Task, owner, remarks…">
+                    </label>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--primary">
+                    <label class="filter-pill filter-field" data-filter-pill="owner">
+                      <span class="filter-pill-label">Owner:</span>
+                      <select id="kanbanOwnerFilter">
+                        <option value="">All</option>
+                      </select>
+                    </label>
+                    <label class="filter-pill filter-field" data-filter-pill="priority">
+                      <span class="filter-pill-label">Priority:</span>
+                      <select id="kanbanPriorityFilter">
+                        <option value="">All</option>
+                        <option value="80">High</option>
+                        <option value="20">Low</option>
+                      </select>
+                    </label>
+                    <label class="filter-pill filter-field filter-pill--toggle kanban-toggle-field" data-filter-pill="completed">
+                      <span class="filter-pill-label">Show completed</span>
+                      <input id="kanbanShowCompleted" type="checkbox">
+                    </label>
+                    <button class="filter-reset-link" id="clearKanbanFilters" type="button">Reset</button>
+                  </div>
+                </div>
+              </div>
           <p class="filter-summary" id="kanbanFilterSummary"></p>
             </div>
           </div>
@@ -1103,65 +1159,89 @@
                   </div>
                 </div>
 
-                <div class="asset-filters" aria-label="Asset filters">
-              <label class="field filter-field filter-search">
-                <span>Search</span>
-                <input id="assetSearchFilter" type="search" placeholder="Asset ID, user, serial, vendor...">
-              </label>
-              <label class="field filter-field">
-                <span>Type</span>
-                <select id="assetTypeFilter">
-                  <option value="">All types</option>
-                  <option value="Laptop">Laptop</option>
-                  <option value="Server">Server</option>
-                  <option value="Monitor">Monitor</option>
-                  <option value="License">License</option>
-                  <option value="Phone">Phone</option>
-                  <option value="Desktop">Desktop</option>
-                  <option value="Other">Other</option>
-                </select>
-              </label>
-              <label class="field filter-field">
-                <span>Status</span>
-                <select id="assetStatusFilter">
-                  <option value="">All statuses</option>
-                  <option value="In use">In use</option>
-                  <option value="In store">In store</option>
-                  <option value="Under repair">Under repair</option>
-                  <option value="Returned">Returned</option>
-                  <option value="Retired">Retired</option>
-                </select>
-              </label>
-              <label class="field filter-field">
-                <span>Department</span>
-                <select id="assetDepartmentFilter">
-                  <option value="">All departments</option>
-                </select>
-              </label>
-              <label class="field filter-field">
-                <span>Assigned user</span>
-                <select id="assetUserFilter">
-                  <option value="">All users</option>
-                </select>
-              </label>
-              <label class="field filter-field">
-                <span>Expiring soon</span>
-                <select id="assetExpiryFilter">
-                  <option value="">Any</option>
-                  <option value="30">Within 30 days</option>
-                  <option value="60">Within 60 days</option>
-                  <option value="90">Within 90 days</option>
-                </select>
-              </label>
-              <label class="field filter-field">
-                <span>Phone provider</span>
-                <select id="assetProviderFilter">
-                  <option value="">All providers</option>
-                  <option value="Airtel">Airtel</option>
-                  <option value="Safaricom">Safaricom</option>
-                </select>
-              </label>
-            </div>
+                <div class="asset-filters ticket-filters ticket-filters--modern" aria-label="Asset filters">
+                  <div class="ticket-filter-primary">
+                    <div class="filter-toolbar-group filter-toolbar-group--search">
+                      <label class="filter-search-modern filter-search">
+                        <span class="filter-search-glyph" aria-hidden="true"></span>
+                        <span class="filter-search-sr">Search</span>
+                        <input id="assetSearchFilter" type="search" placeholder="Asset ID, user, serial, vendor…">
+                      </label>
+                    </div>
+                    <div class="filter-toolbar-group filter-toolbar-group--primary">
+                      <label class="filter-pill filter-field" data-filter-pill="type">
+                        <span class="filter-pill-label">Type:</span>
+                        <select id="assetTypeFilter">
+                          <option value="">All</option>
+                          <option value="Laptop">Laptop</option>
+                          <option value="Server">Server</option>
+                          <option value="Monitor">Monitor</option>
+                          <option value="License">License</option>
+                          <option value="Phone">Phone</option>
+                          <option value="Desktop">Desktop</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </label>
+                      <label class="filter-pill filter-field" data-filter-pill="status">
+                        <span class="filter-pill-label">Status:</span>
+                        <select id="assetStatusFilter">
+                          <option value="">All</option>
+                          <option value="In use">In use</option>
+                          <option value="In store">In store</option>
+                          <option value="Under repair">Under repair</option>
+                          <option value="Returned">Returned</option>
+                          <option value="Retired">Retired</option>
+                        </select>
+                      </label>
+                      <button class="filter-reset-link" id="clearAssetFilters" type="button">Reset</button>
+                    </div>
+                    <div class="filter-toolbar-group filter-toolbar-group--end">
+                      <div class="ticket-filters-control ticket-filters-control--end">
+                        <button class="filters-trigger-btn" id="toggleAssetAdvancedFilters" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="assetAdvancedFilters">
+                          <span class="filters-trigger-label">Filters</span>
+                          <span class="filters-trigger-chevron" aria-hidden="true"></span>
+                        </button>
+                        <div class="filters-popover filters-mega filters-popover--end" id="assetAdvancedFilters" role="dialog" aria-label="More asset filters" hidden>
+                          <div class="filters-mega-grid">
+                            <div class="filters-mega-item filter-field" data-filter-pill="department">
+                              <span class="filters-mega-title">Department</span>
+                              <p class="filters-mega-hint">Org unit assignment</p>
+                              <select id="assetDepartmentFilter">
+                                <option value="">All departments</option>
+                              </select>
+                            </div>
+                            <div class="filters-mega-item filter-field" data-filter-pill="user">
+                              <span class="filters-mega-title">Assigned user</span>
+                              <p class="filters-mega-hint">Who holds the asset</p>
+                              <select id="assetUserFilter">
+                                <option value="">All users</option>
+                              </select>
+                            </div>
+                            <div class="filters-mega-item filter-field" data-filter-pill="expiry">
+                              <span class="filters-mega-title">Expiring soon</span>
+                              <p class="filters-mega-hint">Warranty / license window</p>
+                              <select id="assetExpiryFilter">
+                                <option value="">Any</option>
+                                <option value="30">Within 30 days</option>
+                                <option value="60">Within 60 days</option>
+                                <option value="90">Within 90 days</option>
+                              </select>
+                            </div>
+                            <div class="filters-mega-item filter-field" data-filter-pill="provider">
+                              <span class="filters-mega-title">Phone provider</span>
+                              <p class="filters-mega-hint">Airtel or Safaricom</p>
+                              <select id="assetProviderFilter">
+                                <option value="">All providers</option>
+                                <option value="Airtel">Airtel</option>
+                                <option value="Safaricom">Safaricom</option>
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
             <p class="filter-summary" id="assetFilterSummary"></p>
             <p class="assets-readonly-note" id="assetsReadonlyNote" hidden>View-only access. Ask an admin for Manage IT Assets rights to add or edit records.</p>
               </div>
@@ -1216,43 +1296,66 @@
                 </div>
               </div>
 
-              <div class="asset-filters" aria-label="Consumable filters">
-                <label class="field filter-field filter-search">
-                  <span>Search</span>
-                  <input id="consumableSearchFilter" type="search" placeholder="Item, vendor, notes...">
-                </label>
-                <label class="field filter-field">
-                  <span>Category</span>
-                  <select id="consumableCategoryFilter">
-                    <option value="">All categories</option>
-                    <option value="Cartridge">Cartridge</option>
-                    <option value="Paper">Paper</option>
-                    <option value="Cable">Cable</option>
-                    <option value="Barcode ribbon">Barcode ribbon</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </label>
-                <label class="field filter-field">
-                  <span>Stock</span>
-                  <select id="consumableStockFilter">
-                    <option value="">All levels</option>
-                    <option value="low">Low stock (&lt; reorder)</option>
-                  </select>
-                </label>
-                <label class="field filter-field">
-                  <span>Who issued</span>
-                  <select id="consumableIssuerFilter">
-                    <option value="">Anyone</option>
-                  </select>
-                </label>
-                <label class="field filter-field">
-                  <span>History from</span>
-                  <input id="consumableHistoryFrom" type="date">
-                </label>
-                <label class="field filter-field">
-                  <span>History to</span>
-                  <input id="consumableHistoryTo" type="date">
-                </label>
+              <div class="asset-filters ticket-filters ticket-filters--modern" aria-label="Consumable filters">
+                <div class="ticket-filter-primary">
+                  <div class="filter-toolbar-group filter-toolbar-group--search">
+                    <label class="filter-search-modern filter-search">
+                      <span class="filter-search-glyph" aria-hidden="true"></span>
+                      <span class="filter-search-sr">Search</span>
+                      <input id="consumableSearchFilter" type="search" placeholder="Item, vendor, notes…">
+                    </label>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--primary">
+                    <label class="filter-pill filter-field" data-filter-pill="category">
+                      <span class="filter-pill-label">Category:</span>
+                      <select id="consumableCategoryFilter">
+                        <option value="">All</option>
+                        <option value="Cartridge">Cartridge</option>
+                        <option value="Paper">Paper</option>
+                        <option value="Cable">Cable</option>
+                        <option value="Barcode ribbon">Barcode ribbon</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </label>
+                    <label class="filter-pill filter-field" data-filter-pill="stock">
+                      <span class="filter-pill-label">Stock:</span>
+                      <select id="consumableStockFilter">
+                        <option value="">All</option>
+                        <option value="low">Low stock</option>
+                      </select>
+                    </label>
+                    <button class="filter-reset-link" id="clearConsumableFilters" type="button">Reset</button>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--end">
+                    <div class="ticket-filters-control ticket-filters-control--end">
+                      <button class="filters-trigger-btn" id="toggleConsumableAdvancedFilters" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="consumableAdvancedFilters">
+                        <span class="filters-trigger-label">Filters</span>
+                        <span class="filters-trigger-chevron" aria-hidden="true"></span>
+                      </button>
+                      <div class="filters-popover filters-mega filters-popover--end" id="consumableAdvancedFilters" role="dialog" aria-label="More consumable filters" hidden>
+                        <div class="filters-mega-grid">
+                          <div class="filters-mega-item filter-field" data-filter-pill="issuer">
+                            <span class="filters-mega-title">Who issued</span>
+                            <p class="filters-mega-hint">Filter movement history by issuer</p>
+                            <select id="consumableIssuerFilter">
+                              <option value="">Anyone</option>
+                            </select>
+                          </div>
+                          <div class="filters-mega-item filter-field filters-mega-item--date" data-filter-pill="history-from">
+                            <span class="filters-mega-title">History from</span>
+                            <p class="filters-mega-hint">Movement start date</p>
+                            <input id="consumableHistoryFrom" type="date">
+                          </div>
+                          <div class="filters-mega-item filter-field filters-mega-item--date" data-filter-pill="history-to">
+                            <span class="filters-mega-title">History to</span>
+                            <p class="filters-mega-hint">Movement end date</p>
+                            <input id="consumableHistoryTo" type="date">
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
               <p class="filter-summary" id="consumableFilterSummary"></p>
               <p class="assets-readonly-note" id="consumablesReadonlyNote" hidden>View-only access. Ask an admin for Manage Consumables rights to update stock.</p>
@@ -1326,17 +1429,25 @@
               </button>
             </div>
             <div class="board-toolbar-body document-toolbar-body">
-              <div class="document-filters" aria-label="Document filters">
-                <label class="field filter-field filter-search">
-                  <span>Search</span>
-                  <input id="documentSearchFilter" type="search" placeholder="Title, category, owner...">
-                </label>
-                <label class="field filter-field">
-                  <span>Category</span>
-                  <select id="documentCategoryFilter">
-                    <option value="">All categories</option>
-                  </select>
-                </label>
+              <div class="document-filters ticket-filters ticket-filters--modern" aria-label="Document filters">
+                <div class="ticket-filter-primary">
+                  <div class="filter-toolbar-group filter-toolbar-group--search">
+                    <label class="filter-search-modern filter-search">
+                      <span class="filter-search-glyph" aria-hidden="true"></span>
+                      <span class="filter-search-sr">Search</span>
+                      <input id="documentSearchFilter" type="search" placeholder="Title, category, owner…">
+                    </label>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--primary">
+                    <label class="filter-pill filter-field" data-filter-pill="category">
+                      <span class="filter-pill-label">Category:</span>
+                      <select id="documentCategoryFilter">
+                        <option value="">All</option>
+                      </select>
+                    </label>
+                    <button class="filter-reset-link" id="clearDocumentFilters" type="button">Reset</button>
+                  </div>
+                </div>
               </div>
               <div class="document-toolbar-meta">
                 <p class="filter-summary document-filter-summary" id="documentFilterSummary"></p>

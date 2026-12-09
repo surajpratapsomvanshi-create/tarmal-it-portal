@@ -6065,8 +6065,56 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   outline: none;
 }
 
+.filters-mega-item select,
+.filters-mega-item input[type="date"] {
+  width: 100%;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong, #d4d4d8);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink, #18181b);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
 .filters-mega-item--focus {
   justify-content: flex-start;
+}
+
+.performance-filter-pills {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.performance-filter-pills .filter-pill {
+  width: 100%;
+  justify-content: space-between;
+  box-sizing: border-box;
+}
+
+.performance-filter-pills .filter-pill select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.performance-filter-pills .filter-reset-link {
+  align-self: flex-start;
+  padding-left: 4px;
 }
 
 .filters-mega-footer {
@@ -6192,7 +6240,9 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 }
 
 .ticket-filters--modern .filter-pill .multi-select-trigger,
-.ticket-filters--modern .filter-pill--sort select {
+.ticket-filters--modern .filter-pill select,
+.filter-toolbar .filter-pill .multi-select-trigger,
+.filter-toolbar .filter-pill select {
   height: 32px;
   min-height: 32px;
   max-height: 32px;
@@ -6204,21 +6254,100 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   font-size: 12px;
   font-weight: 700;
   line-height: 32px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: none;
+  cursor: pointer;
 }
 
 .ticket-filters--modern .filter-pill .multi-select-trigger:hover,
 .ticket-filters--modern .filter-pill .multi-select-trigger:focus-visible,
-.ticket-filters--modern .filter-pill--sort select:hover,
-.ticket-filters--modern .filter-pill--sort select:focus-visible {
+.ticket-filters--modern .filter-pill select:hover,
+.ticket-filters--modern .filter-pill select:focus-visible,
+.filter-toolbar .filter-pill .multi-select-trigger:hover,
+.filter-toolbar .filter-pill .multi-select-trigger:focus-visible,
+.filter-toolbar .filter-pill select:hover,
+.filter-toolbar .filter-pill select:focus-visible {
   background: transparent;
   outline: none;
 }
 
-.ticket-filters--modern .filter-pill--sort select {
+.ticket-filters--modern .filter-pill select,
+.filter-toolbar .filter-pill select {
   width: auto;
   max-width: min(220px, 48vw);
   field-sizing: content;
-  cursor: pointer;
+}
+
+/* Native select chevron inside pills (multi-select already draws its own). */
+.ticket-filters--modern .filter-pill:not(:has(.multi-select)),
+.filter-toolbar .filter-pill:not(:has(.multi-select)) {
+  position: relative;
+  padding-right: 28px;
+}
+
+.ticket-filters--modern .filter-pill:not(:has(.multi-select))::after,
+.filter-toolbar .filter-pill:not(:has(.multi-select))::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid #71717a;
+  border-bottom: 1.5px solid #71717a;
+  transform: translateY(-60%) rotate(45deg);
+  pointer-events: none;
+}
+
+.ticket-filters--modern .filter-pill--toggle,
+.filter-toolbar .filter-pill--toggle {
+  padding-right: 12px;
+  gap: 8px;
+}
+
+.ticket-filters--modern .filter-pill--toggle::after,
+.filter-toolbar .filter-pill--toggle::after {
+  display: none;
+}
+
+.ticket-filters--modern .filter-pill--toggle input,
+.filter-toolbar .filter-pill--toggle input {
+  margin: 0;
+  accent-color: var(--blue, #008fd3);
+}
+
+.ticket-filters--modern .filter-pill--date input[type="date"],
+.filter-toolbar .filter-pill--date input[type="date"] {
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+/* Alias: asset / kanban / document / presentation bars share the modern toolbar look. */
+.asset-filters.ticket-filters--modern,
+.kanban-filters.ticket-filters--modern,
+.document-filters.ticket-filters--modern,
+.presentation-filters.ticket-filters--modern,
+.procurement-filters.ticket-filters--modern {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+  overflow: visible;
 }
 
 .filter-divider {
@@ -13353,4 +13482,60 @@ button.my-focus-name:focus-visible {
   .my-focus-note {
     display: none !important;
   }
+}
+
+/* Shared modern filter toolbar — beat legacy field-grid rules on Assets / Presentation / etc. */
+.ticket-filters--modern.asset-filters,
+.ticket-filters--modern.kanban-filters,
+.ticket-filters--modern.document-filters,
+.ticket-filters--modern.presentation-filters,
+.ticket-filters--modern.procurement-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+  grid-template-columns: none;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+  overflow: visible;
+}
+
+.ticket-filters--modern.asset-filters .filter-field > span:not(.filter-pill-label),
+.ticket-filters--modern.kanban-filters .filter-field > span:not(.filter-pill-label),
+.ticket-filters--modern.document-filters .filter-field > span:not(.filter-pill-label) {
+  display: none;
+}
+
+.ticket-filters--modern .filter-pill select,
+.ticket-filters--modern .filter-pill .multi-select-trigger {
+  border: 0 !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  min-height: 32px !important;
+  height: 32px !important;
+  padding: 0 22px 0 2px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+
+.presentation-filters.ticket-filters--modern .presentation-period-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.presentation-filters.ticket-filters--modern .presentation-custom-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 2px 4px;
+}
+
+.presentation-filters.ticket-filters--modern .presentation-filter-field--type .multi-select-trigger::after {
+  display: none;
 }

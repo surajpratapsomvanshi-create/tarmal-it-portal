@@ -1,5 +1,7 @@
 const Assets = {
   LOCAL_KEY: "tarmal-it-assets",
+  DELETED_KEY: "tarmal-deleted-assets",
+  DELETED_MAX_MS: 86400000,
   PROVIDERS: ["Airtel", "Safaricom"],
   TYPES: ["Laptop", "Server", "Monitor", "License", "Phone", "Desktop", "Other"],
   STATUSES: ["In use", "In store", "Under repair", "Returned", "Retired"],
@@ -10,16 +12,90 @@ const Assets = {
     if (!saved) return [];
 
     try {
-      return JSON.parse(saved).map((asset) => this.normalize(asset));
+      return JSON.parse(saved)
+        .map((asset) => this.normalize(asset))
+        .filter((asset) => asset.id && !this.isDeleted(asset.id));
     } catch {
       return [];
     }
   },
 
   save(assets) {
-    const normalized = assets.map((asset) => this.normalize(asset));
+    const normalized = assets
+      .map((asset) => this.normalize(asset))
+      .filter((asset) => asset.id && !this.isDeleted(asset.id));
     localStorage.setItem(this.LOCAL_KEY, JSON.stringify(normalized));
     return normalized;
+  },
+
+  readDeletedEntries() {
+    try {
+      const saved = localStorage.getItem(this.DELETED_KEY);
+      const parsed = JSON.parse(saved || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  },
+
+  writeDeletedEntries(entries) {
+    try {
+      localStorage.setItem(
+        this.DELETED_KEY,
+        JSON.stringify(
+          (entries || [])
+            .filter((entry) => entry && entry.id)
+            .slice(-500)
+        )
+      );
+    } catch (error) {
+      console.warn("Could not store deleted-asset markers.", error);
+    }
+  },
+
+  readDeletedIds() {
+    const now = Date.now();
+    return this.readDeletedEntries()
+      .filter((entry) => now - (entry.at || 0) <= this.DELETED_MAX_MS)
+      .map((entry) => String(entry.id || "").trim())
+      .filter(Boolean);
+  },
+
+  isDeleted(assetId) {
+    const id = String(assetId || "").trim();
+    if (!id) return false;
+    const now = Date.now();
+    return this.readDeletedEntries().some((entry) => (
+      String(entry.id || "").trim() === id
+      && now - (entry.at || 0) <= this.DELETED_MAX_MS
+    ));
+  },
+
+  markDeleted(assetId) {
+    const id = String(assetId || "").trim();
+    if (!id) return;
+    const entries = this.readDeletedEntries().filter((entry) => String(entry.id || "").trim() !== id);
+    entries.push({ id, at: Date.now() });
+    this.writeDeletedEntries(entries);
+  },
+
+  reconcileDeleted(remoteAssets) {
+    const remoteIds = new Set(
+      (remoteAssets || [])
+        .map((asset) => String(asset && asset.id || "").trim())
+        .filter(Boolean)
+    );
+    const now = Date.now();
+    const stillNeeded = this.readDeletedEntries().filter((entry) => {
+      const id = String(entry.id || "").trim();
+      if (!id) return false;
+      const age = now - (entry.at || 0);
+      if (age > this.DELETED_MAX_MS) return false;
+      // Keep while sheet still returns the row (delete race / failed sync).
+      return remoteIds.has(id);
+    });
+    this.writeDeletedEntries(stillNeeded);
+    return stillNeeded.map((entry) => String(entry.id || "").trim()).filter(Boolean);
   },
 
   mapLegacyStatus(status) {
@@ -105,6 +181,12 @@ const Assets = {
       ? ""
       : String(Math.max(0, Number(seatsRaw) || 0));
 
+    const airtimeDays = this.normalizeAirtimeDays(
+      asset.airtimeDays != null && asset.airtimeDays !== ""
+        ? asset.airtimeDays
+        : asset.noOfDays
+    );
+
     return {
       id: String(asset.id || ""),
       assetCode: String(asset.assetCode || "").trim(),
@@ -117,7 +199,9 @@ const Assets = {
       phoneNumber: String(asset.phoneNumber || "").trim(),
       serviceProvider: this.PROVIDERS.includes(provider) ? provider : "",
       airtimeBalance: String(asset.airtimeBalance || "").trim(),
-      airtimeValidUntil: asset.airtimeValidUntil || "",
+      airtimeDays,
+      // Legacy date field kept empty; prefer airtimeDays going forward.
+      airtimeValidUntil: "",
       desktopSpecs: String(asset.desktopSpecs || "").trim(),
       purchaseDate: asset.purchaseDate || "",
       warrantyExpiry: asset.warrantyExpiry || "",
@@ -2175,6 +2259,17 @@ function initAssetsModule() {
     .filter(Boolean)
     .forEach((control) => control.addEventListener("input", renderAssets));
 
+  document.querySelector("#clearAssetFilters")?.addEventListener("click", () => {
+    if (assetSearchFilter) assetSearchFilter.value = "";
+    if (assetTypeFilter) assetTypeFilter.value = "";
+    if (assetStatusFilter) assetStatusFilter.value = "";
+    if (assetDepartmentFilter) assetDepartmentFilter.value = "";
+    if (assetUserFilter) assetUserFilter.value = "";
+    if (assetExpiryFilter) assetExpiryFilter.value = "";
+    if (assetProviderFilter) assetProviderFilter.value = "";
+    renderAssets();
+  });
+
   closeAssetDetailButton?.addEventListener("click", closeAssetDetail);
   assetDetailModal?.addEventListener("click", (event) => {
     if (event.target === assetDetailModal) closeAssetDetail();
@@ -3729,6 +3824,14 @@ function initConsumablesModule() {
   });
   consumableMoveForm?.addEventListener("submit", saveConsumableMoveFromForm);
 
+  const refreshConsumableFilters = () => {
+    renderConsumables();
+    const openId = consumableDetailModal && !consumableDetailModal.hidden
+      ? consumableDetailBody?.dataset?.openItem
+      : "";
+    if (openId) openConsumableDetail(openId);
+  };
+
   [
     consumableSearchFilter,
     consumableCategoryFilter,
@@ -3738,13 +3841,17 @@ function initConsumablesModule() {
     consumableHistoryTo
   ]
     .filter(Boolean)
-    .forEach((control) => control.addEventListener("input", () => {
-      renderConsumables();
-      const openId = consumableDetailModal && !consumableDetailModal.hidden
-        ? consumableDetailBody?.dataset?.openItem
-        : "";
-      if (openId) openConsumableDetail(openId);
-    }));
+    .forEach((control) => control.addEventListener("input", refreshConsumableFilters));
+
+  document.querySelector("#clearConsumableFilters")?.addEventListener("click", () => {
+    if (consumableSearchFilter) consumableSearchFilter.value = "";
+    if (consumableCategoryFilter) consumableCategoryFilter.value = "";
+    if (consumableStockFilter) consumableStockFilter.value = "";
+    if (consumableIssuerFilter) consumableIssuerFilter.value = "";
+    if (consumableHistoryFrom) consumableHistoryFrom.value = "";
+    if (consumableHistoryTo) consumableHistoryTo.value = "";
+    refreshConsumableFilters();
+  });
 
   consumableLowStockWarning?.addEventListener("click", openConsumablesLowStockFromWarning);
   consumableLowStockWarningCompact?.addEventListener("click", (event) => {
