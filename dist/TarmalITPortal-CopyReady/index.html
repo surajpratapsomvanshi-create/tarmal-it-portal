@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=264">
+    <link rel="stylesheet" href="./styles.css?v=265">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=293" defer></script>
+    <script src="./app.js?v=294" defer></script>
     <script src="./assets.js?v=47" defer></script>
     <script src="./documents.js?v=13" defer></script>
     <script src="./procurement.js?v=7" defer></script>
@@ -1823,6 +1823,29 @@
         <div class="modal-actions">
           <button class="secondary-button" id="cancelDeleteTicketButton" type="button">Cancel</button>
           <button class="secondary-button danger" id="confirmDeleteTicketButton" type="button">Yes, delete</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-overlay confirm-modal-overlay" id="momPrintOptionsModal" hidden>
+      <div class="modal-card confirm-modal-card" role="dialog" aria-modal="true" aria-labelledby="momPrintOptionsTitle">
+        <div class="modal-header">
+          <div>
+            <p class="eyebrow">Print MOM</p>
+            <h2 id="momPrintOptionsTitle">Print options</h2>
+          </div>
+          <button class="icon-button modal-close-btn" id="closeMomPrintOptionsButton" type="button" aria-label="Cancel print">
+            <span class="clear-icon" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p class="ticket-delete-confirm-text">Choose what to include in the PDF, then continue.</p>
+        <label class="multi-select-option mom-print-option">
+          <input type="checkbox" id="momPrintIncludeProjectWork" value="1">
+          <span>Include project work (SAP &amp; Infra) from last 14 days</span>
+        </label>
+        <div class="modal-actions">
+          <button class="secondary-button" id="cancelMomPrintOptionsButton" type="button">Cancel</button>
+          <button class="primary-button" id="confirmMomPrintOptionsButton" type="button">Print / Save PDF</button>
         </div>
       </div>
     </div>

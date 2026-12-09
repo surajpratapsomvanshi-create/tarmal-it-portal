@@ -223,6 +223,11 @@ const ticketEditParentLink = document.querySelector("#ticketEditParentLink");
 const addSubtaskFromEditButton = document.querySelector("#addSubtaskFromEditButton");
 const printMomEditButton = document.querySelector("#printMomEditButton");
 const emailMomEditButton = document.querySelector("#emailMomEditButton");
+const momPrintOptionsModal = document.querySelector("#momPrintOptionsModal");
+const momPrintIncludeProjectWork = document.querySelector("#momPrintIncludeProjectWork");
+const confirmMomPrintOptionsButton = document.querySelector("#confirmMomPrintOptionsButton");
+const cancelMomPrintOptionsButton = document.querySelector("#cancelMomPrintOptionsButton");
+const closeMomPrintOptionsButton = document.querySelector("#closeMomPrintOptionsButton");
 const ticketNotesEditor = document.querySelector("#ticketNotesEditor");
 const ticketNotesInput = document.querySelector("#ticketNotesInput");
 const ticketEditNotesEditor = document.querySelector("#ticketEditNotesEditor");
@@ -4234,7 +4239,8 @@ function buildMomCompactHeaderHtml(details) {
   </div>`;
 }
 
-function buildMomPrintHtml(details) {
+function buildMomPrintHtml(details, options = {}) {
+  const includeProjectWork = Boolean(options.includeProjectWork);
   const logoUrl = (() => {
     try {
       return new URL("./assets/tarmal-logo.png", window.location.href).href;
@@ -4245,7 +4251,12 @@ function buildMomPrintHtml(details) {
   const title = details.Task ? `MOM — ${details.Task}` : "Minutes of Meeting";
   const notesBlock = buildMomNotesHtmlBlock(details);
   const headerBlock = buildMomCompactHeaderHtml(details);
-  const projectWorkBlock = buildMomProjectWorkHtmlBlock();
+  const projectWorkSection = includeProjectWork
+    ? `<div class="section">
+    <h2>Project work — last 14 days</h2>
+    ${buildMomProjectWorkHtmlBlock()}
+  </div>`
+    : "";
 
   return `<!DOCTYPE html>
 <html lang="en"><head>
@@ -4387,15 +4398,25 @@ function buildMomPrintHtml(details) {
   ${headerBlock}
   <h2>Notes</h2>
   ${notesBlock}
-  <div class="section">
-    <h2>Project work — last 14 days</h2>
-    ${projectWorkBlock}
-  </div>
+  ${projectWorkSection}
   <p class="meta-footer">Generated ${escapeHtml(new Date().toLocaleString())}</p>
   <div class="actions">
     <button type="button" onclick="window.print()">Print / Save as PDF</button>
   </div>
 </body></html>`;
+}
+
+function openMomPrintOptionsModal() {
+  if (!momPrintOptionsModal) return false;
+  if (momPrintIncludeProjectWork) momPrintIncludeProjectWork.checked = false;
+  momPrintOptionsModal.hidden = false;
+  confirmMomPrintOptionsButton?.focus();
+  return true;
+}
+
+function closeMomPrintOptionsModal() {
+  if (!momPrintOptionsModal || momPrintOptionsModal.hidden) return;
+  momPrintOptionsModal.hidden = true;
 }
 
 function printMomFromEdit() {
@@ -4405,7 +4426,26 @@ function printMomFromEdit() {
     return;
   }
 
-  const html = buildMomPrintHtml(details);
+  if (openMomPrintOptionsModal()) return;
+
+  // Fallback if the options modal is missing from the page markup.
+  executeMomPrint(details, false);
+}
+
+function executeMomPrintFromOptions() {
+  const details = collectMomDetailsFromEditForm();
+  if (!isExactMomType(details.Type)) {
+    alert("Print is only available when Type is MOM.");
+    closeMomPrintOptionsModal();
+    return;
+  }
+  const includeProjectWork = Boolean(momPrintIncludeProjectWork?.checked);
+  closeMomPrintOptionsModal();
+  executeMomPrint(details, includeProjectWork);
+}
+
+function executeMomPrint(details, includeProjectWork = false) {
+  const html = buildMomPrintHtml(details, { includeProjectWork });
   const printWindow = window.open("", "_blank");
   if (!printWindow) {
     alert("Pop-up blocked. Allow pop-ups for this site to print the MOM.");
@@ -7982,6 +8022,7 @@ function submitOpenTicketModal() {
 function openNewTicketFromHotkey() {
   if (!Auth.hasPermission("createTicket")) return false;
   if (ticketDeleteConfirmModal && !ticketDeleteConfirmModal.hidden) return false;
+  if (momPrintOptionsModal && !momPrintOptionsModal.hidden) return false;
   if (screenshotPreviewModal && !screenshotPreviewModal.hidden) return false;
   // Edit modal open: keep browser blocked, but don't stack create on top of edit.
   if (isTicketEditModalOpen()) return false;
@@ -8639,6 +8680,7 @@ function restoreActiveEditOriginalDatesOnCancel() {
 }
 
 function closeTicketEditor() {
+  closeMomPrintOptionsModal();
   if (!ticketEditModal) return;
   if (ticketEditSubmitInFlight || ticketEditDeleteInFlight) return;
   closeTicketDeleteConfirm();
@@ -13925,9 +13967,18 @@ deleteTicketEditButton?.addEventListener("click", requestTicketDelete);
 printMomEditButton?.addEventListener("click", printMomFromEdit);
 emailMomEditButton?.addEventListener("click", emailMomFromEdit);
 ticketEditForm?.elements?.Type?.addEventListener("change", syncMomEditActionsVisibility);
+confirmMomPrintOptionsButton?.addEventListener("click", executeMomPrintFromOptions);
+cancelMomPrintOptionsButton?.addEventListener("click", closeMomPrintOptionsModal);
+closeMomPrintOptionsButton?.addEventListener("click", closeMomPrintOptionsModal);
 confirmDeleteTicketButton?.addEventListener("click", executeTicketDelete);
 cancelDeleteTicketButton?.addEventListener("click", closeTicketDeleteConfirm);
 closeTicketDeleteConfirmButton?.addEventListener("click", closeTicketDeleteConfirm);
+
+momPrintOptionsModal?.addEventListener("click", (event) => {
+  if (event.target === momPrintOptionsModal) {
+    closeMomPrintOptionsModal();
+  }
+});
 
 ticketDeleteConfirmModal?.addEventListener("click", (event) => {
   if (event.target === ticketDeleteConfirmModal && !ticketEditDeleteInFlight) {
@@ -13947,6 +13998,10 @@ initOverflowMenus();
 window.addEventListener("keydown", onPortalTicketHotkeyCapture, true);
 
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && momPrintOptionsModal && !momPrintOptionsModal.hidden) {
+    closeMomPrintOptionsModal();
+    return;
+  }
   if (event.key === "Escape" && ticketDeleteConfirmModal && !ticketDeleteConfirmModal.hidden) {
     closeTicketDeleteConfirm();
     return;
