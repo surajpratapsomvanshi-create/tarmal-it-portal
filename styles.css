@@ -3597,10 +3597,13 @@ body:not(.sidebar-collapsed) .ribbon-low-stock-slot {
 .dashboard-recent-remarks s,
 .latest-remarks s,
 .remarks-popover-body s {
+  /* text-decoration only — never block / negative margin (caused overlap) */
   display: inline;
   margin: 0;
   padding: 0;
+  border: 0;
   line-height: inherit;
+  vertical-align: baseline;
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;
   color: var(--muted);

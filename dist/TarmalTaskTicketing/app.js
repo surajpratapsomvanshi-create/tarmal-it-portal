@@ -999,9 +999,12 @@ const NOTES_BLOCK_TAGS = new Set(["div", "p", "li"]);
 
 function collapseNotesRichHtml(html) {
   return String(html || "")
-    // Line breaks are <br>/blocks only — raw newlines become extra gaps under pre-wrap.
-    .replace(/\r\n|\r|\n/g, "")
-    // Browsers often wrap a struck line as <s><br>text<br></s>; drop edge breaks inside <s>.
+    // Preserve line breaks: turn raw newlines into <br>, then collapse doubles.
+    // (Deleting \n merged "qty"+"4."; converting \n→<br> beside existing <br> without
+    // collapsing caused the huge gaps around struck rows under pre-wrap.)
+    .replace(/\r\n|\r|\n/g, "<br>")
+    // Strike is inline text-decoration only — drop leading/trailing <br> inside <s>,
+    // not breaks between separate remark lines.
     .replace(/<s(\s[^>]*)?>\s*(?:<br\s*\/?>\s*)*/gi, "<s$1>")
     .replace(/(?:<br\s*\/?>\s*)*\s*<\/s>/gi, "</s>")
     .replace(/(<br\s*\/?>\s*){2,}/gi, "<br>")
@@ -1045,12 +1048,9 @@ function nodeHasStrikeDecoration(node) {
 function serializeNotesInlineNode(node) {
   if (!node) return "";
   if (node.nodeType === Node.TEXT_NODE) {
-    // Drop literal newlines; structural breaks come from <br> / block boundaries.
-    return escapeHtml(
-      String(node.nodeValue || "")
-        .replace(/\u00a0/g, " ")
-        .replace(/\r\n|\r|\n/g, "")
-    );
+    // Keep every line break — convert \n to <br> (never delete, or "qty"+"4." merge).
+    return escapeHtml(String(node.nodeValue || "").replace(/\u00a0/g, " "))
+      .replace(/\r\n|\r|\n/g, "<br>");
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return "";
   const tag = String(node.tagName || "").toLowerCase();
@@ -2487,15 +2487,13 @@ function getTicketRemarksText(ticket) {
 function renderNotesHtml(ticket) {
   const parts = ticket?.NotesHtml ? parseNotesHtmlParts(ticket.NotesHtml) : { text: "", textHtml: "" };
   const plain = normalizeNotesDisplayLineBreaks(parts.text || getTicketRemarksText(ticket));
-  const rich = collapseNotesRichHtml(String(parts.textHtml || "").trim());
-  const richHasBreaks = /<br\s*\/?>/i.test(rich);
+  const richRaw = String(parts.textHtml || "").trim();
+  const rich = collapseNotesRichHtml(richRaw);
   const richHasStrike = /<s[\s>]/i.test(rich);
 
-  // Keep strike tags. Never turn leftover newlines into extra <br> when breaks already exist
-  // (that plus pre-wrap caused large gaps above/below struck remark rows).
+  // Keep inline <s> strike; normalize breaks so lines stay separate without double-spacing.
   if (rich && richHasStrike) {
-    if (richHasBreaks) return rich;
-    return collapseNotesRichHtml(String(parts.textHtml || "").replace(/\r\n|\r|\n/g, "<br>"));
+    return rich;
   }
 
   // Prefer plain text → <br> so View / popover / cards match saved note lines.
