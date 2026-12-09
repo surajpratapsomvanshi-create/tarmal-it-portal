@@ -5721,11 +5721,16 @@ function initTicketFilterChrome() {
     setTicketAdvancedFiltersOpen(willOpen);
   });
 
+  // Keep Filters open for in-pane interactions (pills, My Focus, nested menus).
+  panel?.addEventListener("mousedown", (event) => event.stopPropagation());
+  panel?.addEventListener("click", (event) => event.stopPropagation());
+
   document.addEventListener("click", (event) => {
     if (!panel || panel.hidden) return;
-    if (control?.contains(event.target)) return;
-    // Keep open while interacting with nested multi-select portals if any.
-    if (event.target?.closest?.(".multi-select-panel")) return;
+    const target = event.target;
+    if (control?.contains(target) || panel.contains(target)) return;
+    // Keep open while interacting with nested multi-select menus (incl. portaled).
+    if (target?.closest?.(".multi-select-panel, .multi-select")) return;
     setTicketAdvancedFiltersOpen(false);
   });
 
@@ -5807,13 +5812,20 @@ function initMultiFilterControls() {
     trigger.addEventListener("click", (event) => {
       event.stopPropagation();
       const willOpen = panel.hidden;
-      if (willOpen) closeTicketExclusivePopovers("multi-filter");
+      if (willOpen) {
+        // Owner/Type/etc. live inside #ticketAdvancedFilters — keep that pane open.
+        const nestedInFilters = Boolean(
+          trigger.closest("#ticketAdvancedFilters") || panel.closest("#ticketAdvancedFilters")
+        );
+        closeTicketExclusivePopovers(nestedInFilters ? "filters" : "multi-filter");
+      }
       closeMultiFilterPanels(willOpen ? panel : null);
       panel.hidden = !willOpen;
       if (willOpen) alignMultiFilterPanel(panel);
       trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
     });
 
+    panel.addEventListener("mousedown", (event) => event.stopPropagation());
     panel.addEventListener("click", (event) => event.stopPropagation());
   });
 
