@@ -5155,7 +5155,7 @@ function updateMultiFilterLabel(trigger, panel, defaultLabel, labelFormatter = n
       ? (labelFormatter ? labelFormatter(selected[0]) : selected[0])
       : `${selected.length} selected`;
   }
-  const pill = trigger?.closest?.(".filter-pill");
+  const pill = trigger?.closest?.(".filter-pill, .filters-mega-item");
   if (pill) pill.classList.toggle("is-active", selected.length > 0);
 }
 
@@ -6023,23 +6023,94 @@ function setTicketAdvancedFiltersOpen(open) {
   panel.hidden = !open;
   toggle.setAttribute("aria-expanded", open ? "true" : "false");
   toggle.classList.toggle("is-open", open);
+  if (!open) {
+    // Close only nested menus inside the mega pane (leave Status toolbar alone).
+    panel.querySelectorAll(".multi-select-panel").forEach((nested) => {
+      nested.hidden = true;
+    });
+    panel.querySelectorAll(".multi-select-trigger").forEach((nestedTrigger) => {
+      nestedTrigger.setAttribute("aria-expanded", "false");
+    });
+  }
+}
+
+function ticketFiltersHoverCapable() {
+  try {
+    return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  } catch {
+    return false;
+  }
+}
+
+function ticketFiltersPanelHasNestedOpen(panel) {
+  if (!panel) return false;
+  return [...panel.querySelectorAll(".multi-select-panel")]
+    .some((entry) => entry && !entry.hidden);
 }
 
 function initTicketFilterChrome() {
   const toggle = document.querySelector("#toggleTicketAdvancedFilters");
   const panel = document.querySelector("#ticketAdvancedFilters");
   const control = toggle?.closest(".ticket-filters-control");
+  let filtersHoverTimer = null;
 
+  const clearFiltersHoverTimer = () => {
+    if (filtersHoverTimer) {
+      clearTimeout(filtersHoverTimer);
+      filtersHoverTimer = null;
+    }
+  };
+
+  const openFiltersFromHover = () => {
+    if (!panel?.hidden) return;
+    closeTicketExclusivePopovers("filters");
+    setTicketAdvancedFiltersOpen(true);
+  };
+
+  const closeFiltersFromHover = () => {
+    if (!panel || panel.hidden) return;
+    // Keep open while a nested multi-select is expanded or focus is inside.
+    if (ticketFiltersPanelHasNestedOpen(panel)) return;
+    if (panel.contains(document.activeElement) || toggle === document.activeElement) return;
+    setTicketAdvancedFiltersOpen(false);
+  };
+
+  // Desktop: open on hover over trigger or panel (mouse bridge via ::before).
+  control?.addEventListener("pointerenter", (event) => {
+    if (event.pointerType && event.pointerType !== "mouse") return;
+    if (!ticketFiltersHoverCapable()) return;
+    clearFiltersHoverTimer();
+    filtersHoverTimer = setTimeout(openFiltersFromHover, 60);
+  });
+
+  control?.addEventListener("pointerleave", (event) => {
+    if (event.pointerType && event.pointerType !== "mouse") return;
+    if (!ticketFiltersHoverCapable()) return;
+    clearFiltersHoverTimer();
+    filtersHoverTimer = setTimeout(closeFiltersFromHover, 160);
+  });
+
+  // Touch / coarse pointer: tap trigger to toggle. Fine+hover: click keeps open
+  // (does not immediately close after hover-open).
   toggle?.addEventListener("click", (event) => {
     event.stopPropagation();
+    clearFiltersHoverTimer();
+    if (ticketFiltersHoverCapable()) {
+      if (panel?.hidden) {
+        closeTicketExclusivePopovers("filters");
+        setTicketAdvancedFiltersOpen(true);
+      }
+      return;
+    }
     const willOpen = Boolean(panel?.hidden);
     if (willOpen) closeTicketExclusivePopovers("filters");
     setTicketAdvancedFiltersOpen(willOpen);
   });
 
-  // Keep Filters open for in-pane interactions (pills, My Focus, nested menus).
+  // Keep Filters open for in-pane interactions (grid, My Focus, nested menus).
   panel?.addEventListener("mousedown", (event) => event.stopPropagation());
   panel?.addEventListener("click", (event) => event.stopPropagation());
+  panel?.addEventListener("pointerdown", (event) => event.stopPropagation());
 
   document.addEventListener("click", (event) => {
     if (!panel || panel.hidden) return;

@@ -5881,18 +5881,18 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   box-sizing: border-box;
   min-height: 36px;
   height: 36px;
-  padding: 0 6px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
-  color: #3f3f46;
+  color: #18181b;
   font-family: inherit;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0;
   line-height: 1;
   white-space: nowrap;
@@ -5903,15 +5903,15 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 
 .filters-trigger-btn:hover,
 .filters-trigger-btn:focus-visible {
-  background: transparent;
-  color: #27272a;
+  background: #f4f4f5;
+  color: #18181b;
   outline: none;
 }
 
 .filters-trigger-btn.is-open,
 .filters-trigger-btn.is-open:hover,
 .filters-trigger-btn.is-open:focus-visible {
-  background: transparent;
+  background: #f4f4f5;
   color: #18181b;
 }
 
@@ -5920,33 +5920,26 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   color: inherit;
 }
 
-.filters-trigger-icon {
-  position: relative;
-  width: 16px;
-  height: 14px;
+.filters-trigger-chevron {
+  width: 7px;
+  height: 7px;
   flex: 0 0 auto;
-  background:
-    radial-gradient(circle at 70% 3.75px, currentColor 0 2.25px, transparent 2.35px),
-    radial-gradient(circle at 30% 10.25px, currentColor 0 2.25px, transparent 2.35px);
+  margin-top: -2px;
+  border-right: 1.5px solid #71717a;
+  border-bottom: 1.5px solid #71717a;
+  transform: rotate(45deg);
+  transition: transform 0.15s ease, border-color 0.15s ease;
 }
 
-.filters-trigger-icon::before,
-.filters-trigger-icon::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 1.5px;
-  border-radius: 999px;
-  background: currentColor;
+.filters-trigger-btn:hover .filters-trigger-chevron,
+.filters-trigger-btn:focus-visible .filters-trigger-chevron {
+  border-color: #52525b;
 }
 
-.filters-trigger-icon::before {
-  top: 3px;
-}
-
-.filters-trigger-icon::after {
-  bottom: 3px;
+.filters-trigger-btn.is-open .filters-trigger-chevron {
+  margin-top: 2px;
+  transform: rotate(225deg);
+  border-color: #52525b;
 }
 
 .ticket-filter-advanced,
@@ -5977,6 +5970,161 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   right: 0;
 }
 
+/* Mega Filters panel — symmetrical 2-col grid + soft footer (layout only). */
+.filters-mega {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+  top: calc(100% + 8px);
+  min-width: min(520px, calc(100vw - 24px));
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 0;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
+  overflow: visible;
+  box-shadow:
+    0 18px 40px rgba(15, 23, 42, 0.12),
+    0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+/* Invisible bridge so pointer can move from trigger → panel without closing. */
+.filters-mega::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -12px;
+  height: 12px;
+}
+
+.filters-mega-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 28px;
+  padding: 18px 20px 14px;
+  box-sizing: border-box;
+}
+
+.filters-mega-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 4px;
+  border-radius: 8px;
+}
+
+.filters-mega-item.is-active .filters-mega-title {
+  color: var(--blue, #008fd3);
+}
+
+.filters-mega-title {
+  margin: 0;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.filters-mega-hint {
+  margin: 0 0 4px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.filters-mega-item .multi-select {
+  min-width: 0;
+  width: 100%;
+}
+
+.filters-mega-item .multi-select-trigger {
+  width: 100%;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--line-strong, #d4d4d8);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink, #18181b);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  box-shadow: none;
+}
+
+.filters-mega-item .multi-select-trigger:hover,
+.filters-mega-item .multi-select-trigger:focus-visible {
+  border-color: rgba(0, 143, 211, 0.45);
+  background: #fff;
+  outline: none;
+}
+
+.filters-mega-item--focus {
+  justify-content: flex-start;
+}
+
+.filters-mega-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 10px 10px;
+  padding: 14px 14px 12px;
+  border-radius: 10px;
+  background: #f4f4f5;
+}
+
+.filters-mega-footer-label {
+  margin: 0;
+  color: #52525b;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.filters-mega-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.filters-mega-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #e4e4e7;
+  color: #27272a;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.filters-mega-chip:hover,
+.filters-mega-chip:focus-visible {
+  background: #d4d4d8;
+  outline: none;
+}
+
+.filters-mega-chip[aria-pressed="true"],
+.filters-mega-chip.is-active {
+  background: var(--blue-soft, #e6f6fc);
+  color: var(--blue, #008fd3);
+}
+
 /* Mobile: keep Filters panel fully in-viewport (avoid right-anchored crop). */
 @media (max-width: 768px) {
   .filters-popover,
@@ -5991,6 +6139,19 @@ tbody tr.milestone-today:not(.status-blocked):hover {
     max-width: none;
     z-index: 1200;
     box-sizing: border-box;
+  }
+
+  .filters-mega {
+    top: auto;
+  }
+
+  .filters-mega::before {
+    display: none;
+  }
+
+  .filters-mega-grid {
+    gap: 2px 16px;
+    padding: 14px 14px 10px;
   }
 }
 
