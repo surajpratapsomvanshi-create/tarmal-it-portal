@@ -9156,6 +9156,42 @@ function mergeDriveLinksIntoLocalNotes(ticket, notesText) {
   return { notes: mergedText, notesHtml };
 }
 
+/**
+ * Apply parent Notes after a sub-task completion append. Unlike applyDriveLinks,
+ * plain remark text (no Drive URLs) must still update the parent locally without
+ * forcing a full-sheet refresh that can race a pending parent Milestone.
+ */
+function applyParentSubtaskRemarkLocally(sheetRow, notesText) {
+  const notes = String(notesText || "").trim();
+  if (!notes) return;
+  const ticket = findTicketBySheetRow(sheetRow);
+  if (!ticket) return;
+
+  const sheetLinks = extractDriveLinksFromNotes({ Notes: notes, Remarks: notes });
+  if (sheetLinks.length) {
+    applyDriveLinksToLocalTicket(sheetRow, notes);
+    return;
+  }
+
+  const pendingFields = normalizePendingFieldsList(ticket.pendingFields || []);
+  const keepPending = pendingFields.length > 0 || Number(ticket.pendingSheetSync) > 0;
+  updateLocalTicket(normalizeTicket({
+    ...ticket,
+    Notes: notes,
+    Remarks: notes,
+    NotesHtml: ticket.NotesHtml
+      ? buildNotesHtmlFromParts(
+        { text: stripScreenshotMetadata(notes), textHtml: escapeHtml(stripScreenshotMetadata(notes)).replace(/\n/g, "<br>") },
+        parseNotesHtmlParts(ticket.NotesHtml).attachments || []
+      )
+      : buildNotesHtmlFromParts({ text: stripScreenshotMetadata(notes), textHtml: "" }, [])
+  }), {
+    clearPendingSync: !keepPending,
+    keepPendingSync: keepPending,
+    pendingFields: pendingFields
+  });
+}
+
 function applyDriveLinksToLocalTicket(sheetRow, notesText) {
   const notes = String(notesText || "").trim();
   if (!notes || !extractDriveLinksFromNotes({ Notes: notes, Remarks: notes }).length) {
@@ -9957,14 +9993,33 @@ async function sendTicketUpdateToSheetNow(inputTicket, options = {}) {
   }
 
   let ticket = inputTicket;
+  // Prefer the live local row for every update (not only retries). A snapshot taken
+  // before a newer Milestone Today click must not win the sheet write — and a stale
+  // live row must not overwrite a fresher caller snapshot either.
+  const live = findLiveLocalTicket(inputTicket);
   if (options.useLiveLocal) {
-    // Retries must send what is in local storage now, not a snapshot taken before
-    // the user's latest Save.
-    const live = findLiveLocalTicket(inputTicket);
     if (!live || !isPendingSheetUpdateTicket(live) || !normalizePendingFieldsList(live.pendingFields).length) {
       return { synced: true, skipped: true };
     }
     ticket = live;
+  } else if (live && isPendingSheetUpdateTicket(live) && normalizePendingFieldsList(live.pendingFields).length) {
+    // Local save already landed — send that row (includes Latest Milestone / Notes).
+    ticket = normalizeTicket({
+      ...live,
+      expectedStatus: inputTicket.expectedStatus || live.expectedStatus,
+      lastKnownStatus: inputTicket.lastKnownStatus || live.lastKnownStatus,
+      pendingFields: normalizePendingFieldsList([
+        ...(Array.isArray(live.pendingFields) ? live.pendingFields : []),
+        ...(Array.isArray(inputTicket.pendingFields) ? inputTicket.pendingFields : [])
+      ])
+    });
+  } else if (live) {
+    ticket = normalizeTicket({
+      ...live,
+      ...inputTicket,
+      sheetRow: Number(inputTicket.sheetRow) || Number(live.sheetRow) || 0,
+      ticketId: ticketStableId(inputTicket) || ticketStableId(live)
+    });
   }
 
   const sheetRow = Number(ticket.sheetRow) || 0;
@@ -9972,11 +10027,18 @@ async function sendTicketUpdateToSheetNow(inputTicket, options = {}) {
     throw new Error("Cannot update ticket without a sheet row. Click Refresh, then try again.");
   }
 
+  const changedFields = resolveTicketChangedFields(ticket);
+  // Never send a field-less updateTicket: Apps Script treats that as a full-row write
+  // and a stale local Milestone/Status/Notes snapshot will clobber the sheet.
+  if (!changedFields.length && options.allowEmptyChangedFields !== true) {
+    return { synced: true, skipped: true, reason: "no-changed-fields" };
+  }
+
   const requestStartedAt = Date.now();
   const payload = buildTicketSheetPayload(ticket, {
     deferAttachments: true,
     forceUpdate: true,
-    changedFields: resolveTicketChangedFields(ticket)
+    changedFields
   });
   if (payload.action !== "updateTicket" || Number(payload.sheetRow) < 2) {
     throw new Error("Refusing to sync an edit as a create. Click Refresh, then try again.");
@@ -9997,6 +10059,30 @@ async function sendTicketUpdateToSheetNow(inputTicket, options = {}) {
 
   if (result?.ok && (ticket.sheetRow || ticketStableId(ticket))) {
     applyTicketSyncResult(ticket.sheetRow, result, ticket, { requestStartedAt });
+    // Sheet ack can claim success from an in-memory row while Milestone cell stayed old.
+    // Keep / restore pending Milestone until a later GET (or retry) confirms the date.
+    const expectedMilestone = canonicalizeTicketDate(ticket.Milestone || "");
+    const ackMilestone = canonicalizeTicketDate(result.milestone || "");
+    const milestoneFailed = Boolean(expectedMilestone)
+      && (result.datesPersisted === false || (ackMilestone && !ticketDatesMatch(ackMilestone, expectedMilestone)));
+    if (milestoneFailed) {
+      const liveAfter = findTicketBySheetRow(Number(ticket.sheetRow) || 0) || ticket;
+      updateLocalTicket(normalizeTicket({
+        ...liveAfter,
+        Milestone: expectedMilestone,
+        pendingSheetSync: Date.now(),
+        pendingFields: normalizePendingFieldsList([
+          ...(liveAfter.pendingFields || []),
+          "Milestone"
+        ])
+      }), {
+        pendingFields: normalizePendingFieldsList([
+          ...(liveAfter.pendingFields || []),
+          "Milestone"
+        ])
+      });
+      scheduleUnsyncedTicketRetry(2500);
+    }
   } else if (result.notes && ticket.sheetRow) {
     applyDriveLinksToLocalTicket(ticket.sheetRow, result.notes);
   }
@@ -10007,14 +10093,25 @@ async function sendTicketUpdateToSheetNow(inputTicket, options = {}) {
     : (result.parentRemarkAppended ? "Sub-task completed — parent task updated" : "Ticket updated"));
 
   // Prefer local parent-notes ack over a blocking full-sheet refresh after save.
+  // Parent append must not require Drive links — applyDriveLinks no-ops on plain remarks
+  // and a follow-up refresh was re-merging the parent while Milestone was still pending.
   if (result.parentRemarkAppended) {
     const parentRow = Number(result.parentSheetRow) || 0;
     if (parentRow && result.parentNotes) {
-      applyDriveLinksToLocalTicket(parentRow, result.parentNotes);
-    } else {
-      window.setTimeout(() => {
-        refreshFromSheet({ skipScreenshotSync: true, silent: true, lite: true }).catch(() => {});
-      }, 1200);
+      applyParentSubtaskRemarkLocally(parentRow, result.parentNotes);
+    } else if (parentRow) {
+      // Notes-only parent bump already landed on the sheet; skip full refresh when the
+      // parent itself has a pending Milestone/date edit.
+      const parent = findTicketBySheetRow(parentRow);
+      const parentPending = normalizePendingFieldsList(parent?.pendingFields || []);
+      const parentHasDatePending = parentPending.some((field) =>
+        field === "Milestone" || field === "Start date" || field === "End date"
+      );
+      if (!parentHasDatePending) {
+        window.setTimeout(() => {
+          refreshFromSheet({ skipScreenshotSync: true, silent: true, lite: true }).catch(() => {});
+        }, 1200);
+      }
     }
   }
 

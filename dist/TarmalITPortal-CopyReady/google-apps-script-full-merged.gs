@@ -1273,7 +1273,16 @@ function readTickets_(options) {
   // Ensure Recurrence columns exist so templates round-trip on GET after first deploy.
   const columnMap = ensureTasksColumns_(sheet);
   const lastRow = sheet.getLastRow();
-  const lastCol = sheet.getLastColumn();
+  const sheetInfo = getTasksSheetHeaders_(sheet);
+  // Same width rule as writeTicketToSheetRow_ — do not miss Milestone when trailing cells are empty.
+  const lastCol = Math.max(
+    sheet.getLastColumn(),
+    sheetInfo.lastColumn,
+    resolveColumnIndex_(columnMap, "milestone") + 1,
+    resolveColumnIndex_(columnMap, "notes") + 1,
+    resolveColumnIndex_(columnMap, "parentSheetRow") + 1,
+    COLUMN_FALLBACK_INDICES_.ticketId + 1
+  );
   if (lastRow < 2 || lastCol < 1) return [];
 
   const auditMap = includeAudit ? readTaskAuditMap_() : {};
@@ -1295,7 +1304,12 @@ function readTickets_(options) {
 
 function getTicketFieldValues_(data) {
   const milestone = toSheetDate_(data.Milestone);
-  const startDate = toSheetDate_(data["Start date"]) || milestone;
+  // Only default Start ← Milestone when Start was omitted (create / incomplete payload).
+  // Do not treat an explicit blank Start as "use Milestone" — that silently rewrites Start.
+  const hasStartKey = data && Object.prototype.hasOwnProperty.call(data, "Start date");
+  const startDate = hasStartKey
+    ? toSheetDate_(data["Start date"])
+    : (toSheetDate_(data["Start date"]) || milestone);
   return {
     task: data.Task || "",
     priority: data.Priority || "",
@@ -1351,6 +1365,26 @@ function resolveColumnIndex_(columnMap, key) {
   return Object.prototype.hasOwnProperty.call(COLUMN_FALLBACK_INDICES_, key)
     ? COLUMN_FALLBACK_INDICES_[key]
     : -1;
+}
+
+/**
+ * Write Start/End/Milestone by absolute column. Full-row setValues can ack success from
+ * the in-memory array while the Milestone cell the next GET reads stays unchanged
+ * (width/header-cache edge cases on wide Tasks sheets). Direct setValue closes that gap.
+ */
+function persistTicketDateCells_(sheet, sheetRow, columnMap, fields) {
+  if (!sheet || !sheetRow || !fields) return;
+  var specs = [
+    { key: "startDate", value: fields.startDate },
+    { key: "endDate", value: fields.endDate },
+    { key: "milestone", value: fields.milestone }
+  ];
+  for (var i = 0; i < specs.length; i++) {
+    var index = resolveColumnIndex_(columnMap, specs[i].key);
+    if (index < 0) continue;
+    var value = specs[i].value;
+    sheet.getRange(sheetRow, index + 1).setValue(value === undefined || value === null ? "" : value);
+  }
 }
 
 function applyTicketFieldsToRow_(row, columnMap, fields) {
@@ -1665,6 +1699,8 @@ function appendSubtaskCompletionToParent_(sheet, columnMap, subtask) {
   const notesIndex = resolveColumnIndex_(columnMap, "notes");
   if (notesIndex < 0) return null;
 
+  // Read only what we need for identity + notes. Never rewrite the full parent row —
+  // a full-row setValues here races Milestone/Status edits and snaps them back.
   const parentRowValues = sheet.getRange(parentRow, 1, 1, sheetInfo.lastColumn).getValues()[0];
   const parent = rowToTicket_(parentRowValues, columnMap, parentRow);
   if (isSoftDeletedStatus_(parent.Status)) return null;
@@ -1681,12 +1717,12 @@ function appendSubtaskCompletionToParent_(sheet, columnMap, subtask) {
     + (summary ? " — " + summary : "");
 
   const existingNotes = String(parentRowValues[notesIndex] || parent.Notes || "").trim();
-  parentRowValues[notesIndex] = mergeScreenshotNotes_(existingNotes, appendLine);
-  sheet.getRange(parentRow, 1, 1, sheetInfo.lastColumn).setValues([parentRowValues]);
+  const nextNotes = mergeScreenshotNotes_(existingNotes, appendLine);
+  sheet.getRange(parentRow, notesIndex + 1).setValue(nextNotes);
   return {
     appended: true,
     parentSheetRow: parentRow,
-    notes: String(parentRowValues[notesIndex] || "")
+    notes: String(nextNotes || "")
   };
 }
 
@@ -1871,7 +1907,22 @@ function scopeTicketUpdateToChangedFields_(data, oldTicket, existingRow, notesIn
 function writeTicketToSheetRow_(sheet, sheetRow, data) {
   const columnMap = ensureTasksColumns_(sheet);
   const sheetInfo = getTasksSheetHeaders_(sheet);
-  const lastColumn = Math.max(sheetInfo.lastColumn, COLUMN_FALLBACK_INDICES_.ticketId + 1);
+  // Include every mapped ticket column. getLastColumn() can lag behind header width when
+  // trailing cells are empty — truncating the write row dropped Milestone while the
+  // in-memory datesPersisted check still passed.
+  const lastColumn = Math.max(
+    sheetInfo.lastColumn,
+    COLUMN_FALLBACK_INDICES_.ticketId + 1,
+    resolveColumnIndex_(columnMap, "milestone") + 1,
+    resolveColumnIndex_(columnMap, "startDate") + 1,
+    resolveColumnIndex_(columnMap, "endDate") + 1,
+    resolveColumnIndex_(columnMap, "notes") + 1,
+    resolveColumnIndex_(columnMap, "parentSheetRow") + 1,
+    resolveColumnIndex_(columnMap, "recurrence") + 1,
+    resolveColumnIndex_(columnMap, "recurrenceNext") + 1,
+    resolveColumnIndex_(columnMap, "recurrenceParentId") + 1,
+    resolveColumnIndex_(columnMap, "outsideHours") + 1
+  );
   const existingRow = sheet.getRange(sheetRow, 1, 1, lastColumn).getValues()[0].slice();
   const oldTicket = rowToTicket_(existingRow, columnMap, sheetRow);
   assertRowIdentityMatch_(oldTicket, data, sheetRow);
@@ -1976,10 +2027,19 @@ function writeTicketToSheetRow_(sheet, sheetRow, data) {
 
   const row = existingRow.slice();
   applyTicketFieldsToRow_(row, columnMap, fields);
-  sheet.getRange(sheetRow, 1, 1, lastColumn).setValues([row]);
+  // setValues requires exact width. Trim/pad so a longer in-memory row cannot throw
+  // or silently skip trailing columns (Milestone lives near the right edge on older sheets).
+  const writeRow = row.slice(0, lastColumn);
+  while (writeRow.length < lastColumn) writeRow.push("");
+  sheet.getRange(sheetRow, 1, 1, lastColumn).setValues([writeRow]);
+  // Belt-and-suspenders: date cells by column index. Full-row writes have been
+  // observed to ack datesPersisted from memory while GET still returned the old Milestone.
+  persistTicketDateCells_(sheet, sheetRow, columnMap, fields);
+  SpreadsheetApp.flush();
 
-  // Trust the values we just wrote — avoid an extra getValues round-trip on the critical path.
-  const savedTicket = rowToTicket_(row, columnMap, sheetRow);
+  // Re-read the row we wrote — never trust the in-memory array for datesPersisted.
+  const savedRow = sheet.getRange(sheetRow, 1, 1, lastColumn).getValues()[0];
+  const savedTicket = rowToTicket_(savedRow, columnMap, sheetRow);
   // Only one series head may keep Recurrence checked — clear older/sibling heads.
   if (fields.recurrence) {
     try {
@@ -1988,9 +2048,9 @@ function writeTicketToSheetRow_(sheet, sheetRow, data) {
       Logger.log("clearOtherSeriesRecurrenceHeads_ failed: " + clearError);
     }
   }
-  const expectedMilestone = formatTicketFieldDate_(data.Milestone);
-  const expectedStart = formatTicketFieldDate_(data["Start date"]) || expectedMilestone;
-  const expectedEnd = formatTicketFieldDate_(data["End date"]);
+  const expectedMilestone = formatTicketFieldDate_(fields.milestone) || formatTicketFieldDate_(data.Milestone);
+  const expectedStart = formatTicketFieldDate_(fields.startDate);
+  const expectedEnd = formatTicketFieldDate_(fields.endDate);
   const datesPersisted = sheetDatesMatch_(savedTicket.Milestone, expectedMilestone)
     && sheetDatesMatch_(savedTicket["Start date"], expectedStart)
     && sheetDatesMatch_(savedTicket["End date"], expectedEnd);
