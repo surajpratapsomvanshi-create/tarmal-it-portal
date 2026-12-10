@@ -486,9 +486,30 @@ body.performance-filters-collapsed .performance-header .filter-sidebar-expand-bt
 
 .performance-layout {
   display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   min-width: 0;
+}
+
+.performance-layout > .filter-sidebar.filter-sidebar--toolbar {
+  width: 100%;
+  min-width: 0;
+  margin-right: 0;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+}
+
+.performance-layout > .filter-sidebar.filter-sidebar--toolbar .filter-sidebar-body {
+  overflow: visible;
+}
+
+.performance-layout > .filter-sidebar.filter-sidebar--toolbar .performance-filters {
+  margin-bottom: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
 }
 
 .performance-content {
@@ -505,7 +526,9 @@ body.performance-filters-collapsed .performance-header .filter-sidebar-expand-bt
 body.performance-filters-collapsed .filter-sidebar {
   width: 0;
   min-width: 0;
+  max-height: 0;
   margin-right: 0;
+  margin-bottom: 0;
   padding: 0;
   border-width: 0;
   overflow: hidden;
@@ -5784,9 +5807,9 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   min-width: 0;
 }
 
-.ticket-filters,
-.kanban-filters,
-.asset-filters {
+.ticket-filters:not(.ticket-filters--modern),
+.kanban-filters:not(.ticket-filters--modern),
+.asset-filters:not(.ticket-filters--modern) {
   display: grid;
   gap: 10px;
   align-items: end;
@@ -5797,8 +5820,8 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   border-radius: var(--radius-md);
 }
 
-.ticket-filters,
-.kanban-filters {
+.ticket-filters:not(.ticket-filters--modern),
+.kanban-filters:not(.ticket-filters--modern) {
   grid-template-columns: minmax(220px, 1.4fr) repeat(5, minmax(130px, 1fr)) minmax(200px, 1fr) auto;
 }
 
@@ -6736,25 +6759,25 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
   }
 }
 
-.asset-filters {
+.asset-filters:not(.ticket-filters--modern) {
   grid-template-columns: minmax(160px, 1.5fr) repeat(3, minmax(110px, 1fr));
   gap: 6px 8px;
   padding: 8px 10px;
   margin-bottom: 8px;
 }
 
-.asset-filters .filter-field {
+.asset-filters:not(.ticket-filters--modern) .filter-field {
   gap: 2px;
 }
 
-.asset-filters .filter-field > span {
+.asset-filters:not(.ticket-filters--modern) .filter-field > span {
   font-size: 10px;
   line-height: 1.1;
   letter-spacing: 0.03em;
 }
 
-.asset-filters .filter-field input:not([type="checkbox"]),
-.asset-filters .filter-field select {
+.asset-filters:not(.ticket-filters--modern) .filter-field input:not([type="checkbox"]),
+.asset-filters:not(.ticket-filters--modern) .filter-field select {
   height: 32px;
   min-height: 32px;
   max-height: 32px;
@@ -6763,7 +6786,7 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
   line-height: 30px;
 }
 
-.asset-filters .filter-field select {
+.asset-filters:not(.ticket-filters--modern) .filter-field select {
   padding-right: 26px;
   background-position: right 8px center;
 }
@@ -6995,7 +7018,7 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
   padding: 14px;
 }
 
-.kanban-filters {
+.kanban-filters:not(.ticket-filters--modern) {
   grid-template-columns: minmax(220px, 1.5fr) repeat(2, minmax(140px, 1fr)) minmax(160px, auto);
 }
 
@@ -7003,6 +7026,14 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
   display: grid;
   gap: 8px;
   align-content: end;
+}
+
+.ticket-filters--modern .kanban-toggle-field,
+.ticket-filters--modern .filter-pill--toggle.kanban-toggle-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-content: center;
 }
 
 .kanban-toggle-field input[type="checkbox"] {
@@ -9398,7 +9429,7 @@ body.view-focus .dashboard-layout {
   margin-left: auto;
 }
 
-.document-filters {
+.document-filters:not(.ticket-filters--modern) {
   display: grid;
   grid-template-columns: minmax(200px, 2fr) minmax(160px, 1fr);
   gap: 12px;
@@ -9410,6 +9441,12 @@ body.view-focus .dashboard-layout {
   background: var(--soft);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
+}
+
+.document-filters.ticket-filters--modern {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
 }
 
 .document-list {
@@ -10360,16 +10397,16 @@ body.view-focus .dashboard-layout {
     min-height: 34px;
   }
 
-  .ticket-filters,
-  .kanban-filters,
-  .asset-filters {
+  .ticket-filters:not(.ticket-filters--modern),
+  .kanban-filters:not(.ticket-filters--modern),
+  .asset-filters:not(.ticket-filters--modern) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .ticket-filters .filter-field:first-child,
-  .kanban-filters .filter-field:first-child,
-  .ticket-filters .filter-actions,
-  .kanban-filters .filter-actions {
+  .ticket-filters:not(.ticket-filters--modern) .filter-field:first-child,
+  .kanban-filters:not(.ticket-filters--modern) .filter-field:first-child,
+  .ticket-filters:not(.ticket-filters--modern) .filter-actions,
+  .kanban-filters:not(.ticket-filters--modern) .filter-actions {
     grid-column: 1 / -1;
   }
 
@@ -10396,17 +10433,17 @@ body.view-focus .dashboard-layout {
     line-height: 1.2;
   }
 
-  .asset-filters {
+  .asset-filters:not(.ticket-filters--modern) {
     gap: 8px;
     padding: 10px;
   }
 
-  .asset-filters .filter-search {
+  .asset-filters:not(.ticket-filters--modern) .filter-search {
     grid-column: 1 / -1;
   }
 
-  .asset-filters .filter-field input:not([type="checkbox"]),
-  .asset-filters .filter-field select {
+  .asset-filters:not(.ticket-filters--modern) .filter-field input:not([type="checkbox"]),
+  .asset-filters:not(.ticket-filters--modern) .filter-field select {
     height: 40px;
     min-height: 40px;
     max-height: none;
@@ -10812,17 +10849,16 @@ body.view-focus .dashboard-layout {
     max-height: none;
   }
 
-  .ticket-filters,
-  .kanban-filters,
-  .asset-filters {
+  .ticket-filters:not(.ticket-filters--modern),
+  .kanban-filters:not(.ticket-filters--modern),
+  .asset-filters:not(.ticket-filters--modern) {
     grid-template-columns: 1fr;
   }
 
   /*
-   * Ticket filters are display:flex + min-width:max-content on desktop.
-   * grid-template-columns alone does nothing — rebuild as a neat 2-col grid.
+   * Legacy ticket filter grid only — modern pill toolbars keep flex row layout.
    */
-  .ticket-filters[aria-label="Ticket filters"] {
+  .ticket-filters[aria-label="Ticket filters"]:not(.ticket-filters--modern) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: end;
@@ -13573,42 +13609,112 @@ button.my-focus-name:focus-visible {
   }
 }
 
-/* Shared modern filter toolbar — beat legacy field-grid rules on Assets / Presentation / etc. */
-.ticket-filters--modern.asset-filters,
-.ticket-filters--modern.kanban-filters,
-.ticket-filters--modern.document-filters,
-.ticket-filters--modern.presentation-filters,
-.ticket-filters--modern.procurement-filters {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: stretch;
-  grid-template-columns: none;
-  padding: 10px 12px;
-  margin-bottom: 8px;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+/* Shared modern filter toolbar — beat ALL legacy field-grid / presentation rules. */
+.ticket-filters.ticket-filters--modern,
+.asset-filters.ticket-filters--modern,
+.kanban-filters.ticket-filters--modern,
+.document-filters.ticket-filters--modern,
+.presentation-filters.ticket-filters--modern,
+.procurement-filters.ticket-filters--modern,
+.performance-filters.ticket-filters--modern {
+  display: flex !important;
+  flex-direction: column !important;
+  grid-template-columns: none !important;
+  gap: 10px !important;
+  align-items: stretch !important;
+  width: 100%;
+  padding: 10px 12px !important;
+  margin-bottom: 8px !important;
+  background: #fff !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-lg) !important;
   box-shadow: var(--shadow-soft);
-  overflow: visible;
+  overflow: visible !important;
 }
 
-.ticket-filters--modern.asset-filters .filter-field > span:not(.filter-pill-label),
-.ticket-filters--modern.kanban-filters .filter-field > span:not(.filter-pill-label),
-.ticket-filters--modern.document-filters .filter-field > span:not(.filter-pill-label) {
-  display: none;
+.ticket-filters--modern > .ticket-filter-primary {
+  display: flex !important;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ticket-filters--modern .filter-toolbar-group {
+  display: inline-flex !important;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ticket-filters--modern .filter-field > span:not(.filter-pill-label):not(.filter-search-sr):not(.filter-search-glyph) {
+  display: none !important;
+}
+
+.ticket-filters--modern .filter-pill {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  height: 36px;
+  max-width: 100%;
+  padding: 0 28px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #fff;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.ticket-filters--modern .filter-pill-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .ticket-filters--modern .filter-pill select,
 .ticket-filters--modern .filter-pill .multi-select-trigger {
+  width: auto !important;
+  max-width: min(240px, 42vw) !important;
+  min-width: 0 !important;
   border: 0 !important;
   background-color: transparent !important;
+  background-image: none !important;
   box-shadow: none !important;
   min-height: 32px !important;
   height: 32px !important;
-  padding: 0 22px 0 2px !important;
+  max-height: 32px !important;
+  padding: 0 4px 0 2px !important;
   font-size: 12px !important;
   font-weight: 700 !important;
+  line-height: 32px !important;
+  field-sizing: content;
+}
+
+.ticket-filters--modern .filter-pill .multi-select {
+  width: auto !important;
+  min-width: 0;
+}
+
+.ticket-filters--modern .filter-search-modern {
+  display: inline-flex !important;
+  align-items: center;
+  min-height: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: #fff;
+}
+
+.ticket-filters--modern .filter-search-modern input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
 }
 
 .presentation-filters.ticket-filters--modern .presentation-period-filters {
@@ -13625,6 +13731,60 @@ button.my-focus-name:focus-visible {
   padding: 0 2px 4px;
 }
 
+.presentation-filters.ticket-filters--modern .presentation-filter-field--type,
+.presentation-filters.ticket-filters--modern .presentation-filter-field--owner,
+.presentation-filters.ticket-filters--modern .presentation-filter-field--priority {
+  overflow: visible;
+}
+
+.presentation-filters.ticket-filters--modern .presentation-filter-field--type .multi-select-trigger,
+.presentation-filters.ticket-filters--modern .presentation-filter-field--type .multi-select-trigger:hover {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: min(240px, 42vw) !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 4px 0 2px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  line-height: 32px !important;
+}
+
 .presentation-filters.ticket-filters--modern .presentation-filter-field--type .multi-select-trigger::after {
-  display: none;
+  display: none !important;
+}
+
+.performance-filters.ticket-filters--modern {
+  margin-top: 10px;
+}
+
+.performance-filters.ticket-filters--modern .performance-period-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+@media (max-width: 1100px) {
+  .ticket-filters--modern > .ticket-filter-primary {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 768px) {
+  .ticket-filters--modern > .ticket-filter-primary {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .ticket-filters--modern .filter-toolbar-group--search,
+  .ticket-filters--modern .filter-toolbar-group--primary,
+  .ticket-filters--modern .filter-toolbar-group--end {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+  }
 }

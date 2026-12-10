@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=268">
+    <link rel="stylesheet" href="./styles.css?v=269">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=297" defer></script>
+    <script src="./app.js?v=298" defer></script>
     <script src="./assets.js?v=49" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
@@ -319,7 +319,7 @@
 
       <section class="tab-panel" data-panel="performance" aria-label="IT employee performance">
         <div class="performance-layout">
-          <aside class="filter-sidebar" id="performanceFilterSidebar" aria-label="Performance filters">
+          <aside class="filter-sidebar filter-sidebar--toolbar" id="performanceFilterSidebar" aria-label="Performance filters">
             <div class="filter-sidebar-header">
               <h3 class="filter-sidebar-title">Filters</h3>
               <button class="filter-sidebar-toggle-btn" id="togglePerformanceFiltersButton" type="button" aria-expanded="true" title="Collapse filters">
@@ -327,31 +327,34 @@
               </button>
             </div>
             <div class="filter-sidebar-body performance-controls">
-              <div class="filter-sidebar-group">
-                <span class="filter-sidebar-label">Time period</span>
-                <div class="performance-period-filters performance-period-filters-vertical" id="performancePeriodFilters" role="group" aria-label="Time period">
-                  <button class="performance-period-chip is-active" type="button" data-period="today">Today</button>
-                  <button class="performance-period-chip" type="button" data-period="yesterday">Yesterday</button>
-                  <button class="performance-period-chip" type="button" data-period="week">This Week</button>
-                  <button class="performance-period-chip" type="button" data-period="month">This Month</button>
-                  <button class="performance-period-chip" type="button" data-period="last-month">Last Month</button>
-                  <button class="performance-period-chip" type="button" data-period="all">All Time</button>
+              <div class="performance-filters ticket-filters ticket-filters--modern" aria-label="Performance filter toolbar">
+                <div class="ticket-filter-primary">
+                  <div class="filter-toolbar-group filter-toolbar-group--primary">
+                    <label class="filter-pill filter-field performance-owner-field" data-filter-pill="employee">
+                      <span class="filter-pill-label">Employee:</span>
+                      <select id="performanceOwnerFilter">
+                        <option value="">All</option>
+                      </select>
+                    </label>
+                    <label class="filter-pill filter-field performance-type-field" data-filter-pill="type">
+                      <span class="filter-pill-label">Type:</span>
+                      <select id="performanceTypeFilter">
+                        <option value="">All</option>
+                      </select>
+                    </label>
+                    <button class="filter-reset-link" id="clearPerformanceFilters" type="button">Reset</button>
+                  </div>
+                  <div class="filter-toolbar-group filter-toolbar-group--end">
+                    <div class="performance-period-filters" id="performancePeriodFilters" role="group" aria-label="Time period">
+                      <button class="performance-period-chip is-active" type="button" data-period="today">Today</button>
+                      <button class="performance-period-chip" type="button" data-period="yesterday">Yesterday</button>
+                      <button class="performance-period-chip" type="button" data-period="week">This Week</button>
+                      <button class="performance-period-chip" type="button" data-period="month">This Month</button>
+                      <button class="performance-period-chip" type="button" data-period="last-month">Last Month</button>
+                      <button class="performance-period-chip" type="button" data-period="all">All Time</button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div class="performance-filter-pills">
-                <label class="filter-pill filter-field performance-owner-field" data-filter-pill="employee">
-                  <span class="filter-pill-label">Employee:</span>
-                  <select id="performanceOwnerFilter">
-                    <option value="">All</option>
-                  </select>
-                </label>
-                <label class="filter-pill filter-field performance-type-field" data-filter-pill="type">
-                  <span class="filter-pill-label">Type:</span>
-                  <select id="performanceTypeFilter">
-                    <option value="">All</option>
-                  </select>
-                </label>
-                <button class="filter-reset-link" id="clearPerformanceFilters" type="button">Reset</button>
               </div>
             </div>
           </aside>
