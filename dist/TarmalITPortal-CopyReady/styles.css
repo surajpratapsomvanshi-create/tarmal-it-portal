@@ -5863,7 +5863,7 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   flex: 0 1 auto;
 }
@@ -5883,10 +5883,10 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   margin-left: 0;
   flex: 0 0 auto;
-  padding-left: 4px;
+  padding-left: 0;
 }
 
 .ticket-filters-control {
@@ -6321,17 +6321,26 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
 }
 
 .filter-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  box-sizing: border-box;
   min-height: 36px;
+  height: 36px;
   max-width: 100%;
-  padding: 0 10px 0 12px;
+  padding: 0 28px 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: #fff;
   color: var(--ink);
   white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.filter-pill:hover,
+.filter-pill:focus-within {
+  background: #f4f4f5;
 }
 
 .filter-pill.is-active {
@@ -6340,6 +6349,7 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
 }
 
 .filter-pill-label {
+  flex: 0 0 auto;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
@@ -6348,28 +6358,58 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
 }
 
 .filter-pill .multi-select {
+  position: relative;
   min-width: 0;
+  max-width: 100%;
+}
+
+/* One shared caret on the pill — hide trigger/native arrows. */
+.filter-pill:not(.filter-pill--toggle)::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid #71717a;
+  border-bottom: 1.5px solid #71717a;
+  transform: translateY(-60%) rotate(45deg);
+  pointer-events: none;
+}
+
+.filter-pill .multi-select-trigger::after {
+  display: none !important;
 }
 
 .ticket-filters--modern .filter-pill .multi-select-trigger,
 .ticket-filters--modern .filter-pill select,
 .filter-toolbar .filter-pill .multi-select-trigger,
 .filter-toolbar .filter-pill select {
+  display: block;
+  box-sizing: border-box;
+  width: auto;
+  max-width: min(260px, 46vw);
+  min-width: 0;
   height: 32px;
   min-height: 32px;
   max-height: 32px;
-  padding: 0 22px 0 2px;
+  margin: 0;
+  padding: 0 2px;
   border: 0;
+  border-radius: 0;
   background-color: transparent;
+  background-image: none !important;
   box-shadow: none;
   color: var(--ink);
   font-size: 12px;
   font-weight: 700;
   line-height: 32px;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: none;
+  appearance: none !important;
+  -webkit-appearance: none !important;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ticket-filters--modern .filter-pill .multi-select-trigger:hover,
@@ -6384,32 +6424,18 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
   outline: none;
 }
 
-.ticket-filters--modern .filter-pill select,
-.filter-toolbar .filter-pill select {
-  width: auto;
-  max-width: min(220px, 48vw);
-  field-sizing: content;
+.ticket-filters--modern .filter-pill--sort,
+.filter-toolbar .filter-pill--sort {
+  flex: 0 1 auto;
+  min-width: min(220px, 42vw);
+  max-width: min(420px, 56vw);
 }
 
-/* Native select chevron inside pills (multi-select already draws its own). */
-.ticket-filters--modern .filter-pill:not(:has(.multi-select)),
-.filter-toolbar .filter-pill:not(:has(.multi-select)) {
-  position: relative;
-  padding-right: 28px;
-}
-
-.ticket-filters--modern .filter-pill:not(:has(.multi-select))::after,
-.filter-toolbar .filter-pill:not(:has(.multi-select))::after {
-  content: "";
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid #71717a;
-  border-bottom: 1.5px solid #71717a;
-  transform: translateY(-60%) rotate(45deg);
-  pointer-events: none;
+.ticket-filters--modern .filter-pill--sort select,
+.filter-toolbar .filter-pill--sort select {
+  width: 100%;
+  max-width: none;
+  field-sizing: fixed;
 }
 
 .ticket-filters--modern .filter-pill--toggle,
@@ -6472,13 +6498,21 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
 }
 
 .filter-reset-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   margin: 0;
-  padding: 0 4px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 6px;
   border: 0;
   background: transparent;
   color: #c45b7a;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -6574,21 +6608,41 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
 .filter-saved-views select {
+  box-sizing: border-box;
   min-width: 140px;
-  max-width: 180px;
+  max-width: 200px;
   height: 36px;
   min-height: 36px;
-  padding: 0 28px 0 10px;
+  padding: 0 28px 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background-color: #fff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none'%3E%3Cpath d='M1 1.15 L5 4.85 L9 1.15' stroke='%2371717a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+  background-size: 10px 6px !important;
+  color: var(--ink);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
+  line-height: 34px;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.filter-saved-views select:hover,
+.filter-saved-views select:focus-visible {
+  background-color: #f4f4f5;
+  outline: none;
 }
 
 .filter-view-menu {
@@ -13652,22 +13706,34 @@ button.my-focus-name:focus-visible {
   display: none !important;
 }
 
+.ticket-filters--modern .filter-toolbar-group--primary,
+.ticket-filters--modern .filter-toolbar-group--end {
+  gap: 10px !important;
+}
+
 .ticket-filters--modern .filter-pill {
+  position: relative;
   display: inline-flex !important;
   align-items: center;
-  gap: 4px;
-  min-height: 36px;
-  height: 36px;
+  gap: 6px;
+  min-height: 36px !important;
+  height: 36px !important;
   max-width: 100%;
-  padding: 0 28px 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  padding: 0 28px 0 12px !important;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 999px !important;
   background: #fff;
   white-space: nowrap;
   box-sizing: border-box;
 }
 
+.ticket-filters--modern .filter-pill:hover,
+.ticket-filters--modern .filter-pill:focus-within {
+  background: #f4f4f5;
+}
+
 .ticket-filters--modern .filter-pill-label {
+  flex: 0 0 auto;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
@@ -13675,10 +13741,31 @@ button.my-focus-name:focus-visible {
   letter-spacing: 0;
 }
 
+/* Single caret owned by the pill shell. */
+.ticket-filters--modern .filter-pill:not(.filter-pill--toggle)::after {
+  content: "" !important;
+  display: block !important;
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid #71717a;
+  border-bottom: 1.5px solid #71717a;
+  transform: translateY(-60%) rotate(45deg);
+  pointer-events: none;
+}
+
+.ticket-filters--modern .filter-pill .multi-select-trigger::after,
+.ticket-filters--modern .filter-pill select::-ms-expand {
+  display: none !important;
+}
+
 .ticket-filters--modern .filter-pill select,
 .ticket-filters--modern .filter-pill .multi-select-trigger {
+  display: block !important;
   width: auto !important;
-  max-width: min(240px, 42vw) !important;
+  max-width: min(260px, 46vw) !important;
   min-width: 0 !important;
   border: 0 !important;
   background-color: transparent !important;
@@ -13687,16 +13774,42 @@ button.my-focus-name:focus-visible {
   min-height: 32px !important;
   height: 32px !important;
   max-height: 32px !important;
-  padding: 0 4px 0 2px !important;
+  padding: 0 2px !important;
   font-size: 12px !important;
   font-weight: 700 !important;
   line-height: 32px !important;
-  field-sizing: content;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.ticket-filters--modern .filter-pill--sort {
+  flex: 0 1 auto;
+  min-width: min(220px, 42vw);
+  max-width: min(420px, 56vw);
+}
+
+.ticket-filters--modern .filter-pill--sort select {
+  width: 100% !important;
+  max-width: none !important;
+  field-sizing: fixed;
 }
 
 .ticket-filters--modern .filter-pill .multi-select {
   width: auto !important;
   min-width: 0;
+  max-width: 100%;
+}
+
+.ticket-filters--modern .filter-reset-link {
+  display: inline-flex !important;
+  align-items: center;
+  min-height: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0 6px;
 }
 
 .ticket-filters--modern .filter-search-modern {
@@ -13741,16 +13854,21 @@ button.my-focus-name:focus-visible {
 .presentation-filters.ticket-filters--modern .presentation-filter-field--type .multi-select-trigger:hover {
   width: auto !important;
   min-width: 0 !important;
-  max-width: min(240px, 42vw) !important;
+  max-width: min(260px, 46vw) !important;
   height: 32px !important;
   min-height: 32px !important;
-  padding: 0 4px 0 2px !important;
+  padding: 0 2px !important;
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
+  background-image: none !important;
   font-size: 12px !important;
   font-weight: 700 !important;
   line-height: 32px !important;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
 }
 
 .presentation-filters.ticket-filters--modern .presentation-filter-field--type .multi-select-trigger::after {
