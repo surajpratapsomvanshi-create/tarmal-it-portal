@@ -11986,14 +11986,16 @@ function updateMyFocusCounters() {
   const state = getMyFocusState();
   const count = state.items.length;
   const doneCount = state.items.filter((entry) => entry.d).length;
-  if (els.modeButton) {
-    els.modeButton.textContent = `⭐ My Focus (${count})`;
-    els.modeButton.classList.toggle("is-active", state.mode);
-    els.modeButton.setAttribute("aria-pressed", state.mode ? "true" : "false");
-    els.modeButton.title = state.mode
-      ? "Focus Mode on — click to show all tickets"
-      : "Show only My Focus tickets (also reopens the My Focus note)";
-  }
+  const modeLabel = `⭐ My Focus (${count})`;
+  const modeTitle = state.mode
+    ? "Focus Mode on — click to show all tickets"
+    : "Show only My Focus tickets (also reopens the My Focus note)";
+  document.querySelectorAll(".my-focus-mode-button").forEach((button) => {
+    button.textContent = modeLabel;
+    button.classList.toggle("is-active", state.mode);
+    button.setAttribute("aria-pressed", state.mode ? "true" : "false");
+    button.title = modeTitle;
+  });
   els.count.textContent = count ? `${doneCount}/${count}` : "0";
   els.count.title = `${doneCount} of ${count} done today`;
   els.bubbleCount.textContent = String(count);
@@ -12300,9 +12302,12 @@ function initMyFocus() {
     startMyFocusDrag(event, els.head);
   });
 
-  els.modeButton?.addEventListener("click", () => {
+  const onMyFocusModeClick = () => {
     if (state.view === "closed") setMyFocusView("expanded");
     setMyFocusMode(!state.mode);
+  };
+  document.querySelectorAll(".my-focus-mode-button").forEach((button) => {
+    button.addEventListener("click", onMyFocusModeClick);
   });
 
   rows?.addEventListener("click", onMyFocusTableClick);

@@ -5978,8 +5978,10 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   align-items: stretch;
   gap: 0;
   top: calc(100% + 8px);
-  min-width: min(520px, calc(100vw - 24px));
-  max-width: min(560px, calc(100vw - 24px));
+  z-index: 1000;
+  width: min(680px, calc(100vw - 24px));
+  min-width: min(640px, calc(100vw - 24px));
+  max-width: min(720px, calc(100vw - 24px));
   padding: 0;
   border: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: 14px;
@@ -6002,19 +6004,31 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 .filters-mega-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px 28px;
-  padding: 18px 20px 14px;
+  grid-auto-rows: minmax(108px, auto);
+  align-items: stretch;
+  column-gap: 28px;
+  row-gap: 20px;
+  padding: 22px 24px 18px;
   box-sizing: border-box;
 }
 
 .filters-mega-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 4px;
+  justify-content: flex-start;
+  gap: 6px;
   min-width: 0;
-  padding: 8px 4px;
+  min-height: 108px;
+  padding: 4px 2px;
   border-radius: 8px;
+}
+
+/* Open nested menu stacks above sibling cells; reserve room so fields don't look orphaned. */
+.filters-mega-item:has(.multi-select-trigger[aria-expanded="true"]) {
+  z-index: 6;
+  padding-bottom: min(220px, 42vh);
 }
 
 .filters-mega-item.is-active .filters-mega-title {
@@ -6031,7 +6045,8 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 }
 
 .filters-mega-hint {
-  margin: 0 0 4px;
+  margin: 0;
+  min-height: 32px;
   color: #64748b;
   font-size: 12px;
   font-weight: 500;
@@ -6039,15 +6054,17 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 }
 
 .filters-mega-item .multi-select {
+  position: relative;
   min-width: 0;
   width: 100%;
+  margin-top: auto;
 }
 
 .filters-mega-item .multi-select-trigger {
   width: 100%;
-  min-height: 34px;
-  height: 34px;
-  padding: 0 28px 0 10px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 28px 0 12px;
   border: 1px solid var(--line-strong, #d4d4d8);
   border-radius: 8px;
   background: #fff;
@@ -6065,12 +6082,20 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   outline: none;
 }
 
+.filters-mega-item .multi-select-panel {
+  z-index: 30;
+  max-height: min(220px, 40vh);
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
 .filters-mega-item select,
 .filters-mega-item input[type="date"] {
   width: 100%;
-  min-height: 34px;
-  height: 34px;
-  padding: 0 10px;
+  min-height: 36px;
+  height: 36px;
+  margin-top: auto;
+  padding: 0 12px;
   border: 1px solid var(--line-strong, #d4d4d8);
   border-radius: 8px;
   background: #fff;
@@ -6082,6 +6107,46 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 
 .filters-mega-item--focus {
   justify-content: flex-start;
+}
+
+.filters-mega-control-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  height: 36px;
+  margin-top: auto;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong, #d4d4d8);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink, #18181b);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.filters-mega-control-btn:hover,
+.filters-mega-control-btn:focus-visible {
+  border-color: rgba(0, 143, 211, 0.45);
+  outline: none;
+}
+
+.filters-mega-control-btn[aria-pressed="true"],
+.filters-mega-control-btn.is-active {
+  border-color: rgba(0, 143, 211, 0.55);
+  background: var(--blue-soft, #e6f6fc);
+  color: var(--blue, #008fd3);
+}
+
+/* Keep the floating My Focus bubble under an open Filters mega panel. */
+body:has(.filters-mega:not([hidden])) .my-focus-note {
+  z-index: 40;
 }
 
 .performance-filter-pills {
@@ -6119,10 +6184,12 @@ tbody tr.milestone-today:not(.status-blocked):hover {
 
 .filters-mega-footer {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0 10px 10px;
-  padding: 14px 14px 12px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 4px 16px 16px;
+  padding: 12px 14px;
   border-radius: 10px;
   background: #f4f4f5;
 }
@@ -6134,6 +6201,7 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  flex: 0 0 auto;
 }
 
 .filters-mega-chips {
@@ -6141,6 +6209,7 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  flex: 1 1 auto;
 }
 
 .filters-mega-chip {
@@ -6197,9 +6266,29 @@ tbody tr.milestone-today:not(.status-blocked):hover {
     display: none;
   }
 
+  .filters-mega {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+
   .filters-mega-grid {
-    gap: 2px 16px;
-    padding: 14px 14px 10px;
+    grid-auto-rows: minmax(96px, auto);
+    column-gap: 16px;
+    row-gap: 16px;
+    padding: 16px 16px 12px;
+  }
+
+  .filters-mega-item {
+    min-height: 96px;
+  }
+
+  .filters-mega-item:has(.multi-select-trigger[aria-expanded="true"]) {
+    padding-bottom: min(180px, 36vh);
+  }
+
+  .filters-mega-footer {
+    margin: 0 12px 12px;
   }
 }
 

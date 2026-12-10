@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=267">
+    <link rel="stylesheet" href="./styles.css?v=268">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=296" defer></script>
+    <script src="./app.js?v=297" defer></script>
     <script src="./assets.js?v=48" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
@@ -589,12 +589,13 @@
                           <div class="filters-mega-item filters-mega-item--focus" data-filter-pill="my-focus">
                             <span class="filters-mega-title">My Focus</span>
                             <p class="filters-mega-hint">Starred work for today</p>
+                            <button class="filters-mega-control-btn my-focus-mode-button" id="myFocusModeButton" type="button" aria-pressed="false" title="Show only My Focus tickets (also reopens the My Focus note)">⭐ My Focus (0)</button>
                           </div>
                         </div>
                         <div class="filters-mega-footer">
                           <p class="filters-mega-footer-label">Quick filters</p>
                           <div class="filters-mega-chips">
-                            <button class="filters-mega-chip my-focus-mode-button" id="myFocusModeButton" type="button" aria-pressed="false" title="Show only My Focus tickets (also reopens the My Focus note)">⭐ My Focus (0)</button>
+                            <button class="filters-mega-chip my-focus-mode-button" id="myFocusQuickChip" type="button" aria-pressed="false" title="Show only My Focus tickets (also reopens the My Focus note)">⭐ My Focus (0)</button>
                           </div>
                         </div>
                       </div>
