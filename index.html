@@ -14,7 +14,7 @@
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
     <script src="./app.js?v=297" defer></script>
-    <script src="./assets.js?v=48" defer></script>
+    <script src="./assets.js?v=49" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
   </head>
@@ -1105,9 +1105,9 @@
                   <span>Airtime Balance</span>
                   <input id="assetAirtimeBalance" type="text" autocomplete="off" placeholder="e.g. KES 500">
                 </label>
-                <label class="field" for="assetAirtimeValidUntil">
-                  <span>Airtime Valid Until</span>
-                  <input id="assetAirtimeValidUntil" type="date">
+                <label class="field" for="assetAirtimeDays">
+                  <span>No of days</span>
+                  <input id="assetAirtimeDays" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 30">
                 </label>
               </div>
             </div>

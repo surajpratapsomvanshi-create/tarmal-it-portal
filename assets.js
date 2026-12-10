@@ -98,6 +98,16 @@ const Assets = {
     return stillNeeded.map((entry) => String(entry.id || "").trim()).filter(Boolean);
   },
 
+  normalizeAirtimeDays(value) {
+    if (value === null || value === undefined || value === "") return "";
+    const raw = String(value).trim();
+    // Legacy "Airtime Valid Until" dates must not become day counts.
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw) || raw.includes("/")) return "";
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return "";
+    return String(Math.floor(n));
+  },
+
   mapLegacyStatus(status) {
     const raw = String(status || "").trim();
     const map = {
@@ -184,7 +194,10 @@ const Assets = {
     const airtimeDays = this.normalizeAirtimeDays(
       asset.airtimeDays != null && asset.airtimeDays !== ""
         ? asset.airtimeDays
-        : asset.noOfDays
+        : asset.noOfDays != null && asset.noOfDays !== ""
+          ? asset.noOfDays
+          // Same sheet cell may now hold a day count (or a legacy date — ignored above).
+          : asset.airtimeValidUntil
     );
 
     return {
@@ -255,7 +268,9 @@ const Assets = {
         }
 
         const remoteAssets = (payload.assets || []).map((asset) => this.normalize(asset));
-        const merged = this.merge(localAssets, remoteAssets);
+        this.reconcileDeleted(remoteAssets);
+        const merged = this.merge(localAssets, remoteAssets)
+          .filter((asset) => asset.id && !this.isDeleted(asset.id));
         this.save(merged);
 
         if (canManageAssets() && (!remoteAssets.length || merged.length > remoteAssets.length)) {
@@ -388,19 +403,11 @@ const Assets = {
 
   airtimeStatus(asset) {
     if (!this.isPhone(asset)) return "";
-    const until = asset.airtimeValidUntil;
-    if (!until) return "unknown";
-
-    const expiry = new Date(until);
-    if (Number.isNaN(expiry.getTime())) return "unknown";
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    expiry.setHours(0, 0, 0, 0);
-    const diffDays = Math.ceil((expiry - today) / 86400000);
-
-    if (diffDays < 0) return "expired";
-    if (diffDays <= 7) return "expiring";
+    const days = this.normalizeAirtimeDays(asset.airtimeDays);
+    if (days === "") return "unknown";
+    const n = Number(days);
+    if (n <= 0) return "expired";
+    if (n <= 7) return "expiring";
     return "valid";
   },
 
@@ -416,7 +423,7 @@ const Assets = {
     "Phone Number",
     "Service Provider",
     "Airtime Balance",
-    "Airtime Valid Until",
+    "No of Days",
     "Desktop Specs",
     "Purchase Date",
     "Warranty / Expiry",
@@ -472,7 +479,7 @@ let assetSerialImei;
 let assetPhoneNumber;
 let assetServiceProvider;
 let assetAirtimeBalance;
-let assetAirtimeValidUntil;
+let assetAirtimeDays;
 let assetDesktopSpecs;
 let assetPurchaseDate;
 let assetWarrantyExpiry;
@@ -568,7 +575,7 @@ function bindAssetElements() {
   assetPhoneNumber = document.querySelector("#assetPhoneNumber");
   assetServiceProvider = document.querySelector("#assetServiceProvider");
   assetAirtimeBalance = document.querySelector("#assetAirtimeBalance");
-  assetAirtimeValidUntil = document.querySelector("#assetAirtimeValidUntil");
+  assetAirtimeDays = document.querySelector("#assetAirtimeDays");
   assetDesktopSpecs = document.querySelector("#assetDesktopSpecs");
   assetPurchaseDate = document.querySelector("#assetPurchaseDate");
   assetWarrantyExpiry = document.querySelector("#assetWarrantyExpiry");
@@ -644,7 +651,7 @@ function resetAssetForm() {
   if (assetPhoneNumber) assetPhoneNumber.value = "";
   if (assetServiceProvider) assetServiceProvider.value = "";
   if (assetAirtimeBalance) assetAirtimeBalance.value = "";
-  if (assetAirtimeValidUntil) assetAirtimeValidUntil.value = "";
+  if (assetAirtimeDays) assetAirtimeDays.value = "";
   if (assetDesktopSpecs) assetDesktopSpecs.value = "";
   if (assetPurchaseDate) assetPurchaseDate.value = "";
   if (assetWarrantyExpiry) assetWarrantyExpiry.value = "";
@@ -680,6 +687,7 @@ function assetFromForm() {
     phoneNumber: "",
     serviceProvider: "",
     airtimeBalance: "",
+    airtimeDays: "",
     airtimeValidUntil: "",
     desktopSpecs: "",
     purchaseDate: String(assetPurchaseDate?.value || "").trim(),
@@ -705,7 +713,8 @@ function assetFromForm() {
     asset.phoneNumber = String(assetPhoneNumber?.value || "").trim();
     asset.serviceProvider = String(assetServiceProvider?.value || "").trim();
     asset.airtimeBalance = String(assetAirtimeBalance?.value || "").trim();
-    asset.airtimeValidUntil = String(assetAirtimeValidUntil?.value || "").trim();
+    asset.airtimeDays = String(assetAirtimeDays?.value || "").trim();
+    asset.airtimeValidUntil = "";
   }
 
   if (assetType === "Desktop") {
@@ -1407,7 +1416,7 @@ function startAssetEdit(assetId) {
     if (assetPhoneNumber) assetPhoneNumber.value = asset.phoneNumber;
     if (assetServiceProvider) assetServiceProvider.value = asset.serviceProvider;
     if (assetAirtimeBalance) assetAirtimeBalance.value = asset.airtimeBalance;
-    if (assetAirtimeValidUntil) assetAirtimeValidUntil.value = asset.airtimeValidUntil;
+    if (assetAirtimeDays) assetAirtimeDays.value = asset.airtimeDays || "";
   }
 
   if (asset.assetType === "Desktop" && assetDesktopSpecs) {
@@ -1430,6 +1439,7 @@ async function deleteAsset(assetId) {
   }
 
   if (!confirm("Delete this IT asset record?")) return;
+  Assets.markDeleted(assetId);
   const remaining = Assets.read().filter((asset) => asset.id !== assetId);
   await Assets.write(remaining);
   closeAssetDetail();
@@ -1850,7 +1860,7 @@ function assetToCsvValues(asset, includeId = true) {
     asset.phoneNumber,
     asset.serviceProvider,
     asset.airtimeBalance,
-    formatAssetDateForCsv(asset.airtimeValidUntil),
+    asset.airtimeDays || "",
     asset.desktopSpecs,
     formatAssetDateForCsv(asset.purchaseDate),
     formatAssetDateForCsv(asset.warrantyExpiry),
@@ -1977,6 +1987,7 @@ function assetFromCsvRow(headerIndex, values) {
     phoneNumber: csvField(headerIndex, values, "Phone Number", "Phone"),
     serviceProvider: csvField(headerIndex, values, "Service Provider", "Provider"),
     airtimeBalance: csvField(headerIndex, values, "Airtime Balance"),
+    airtimeDays: csvField(headerIndex, values, "No of Days", "No of days", "Airtime Days"),
     airtimeValidUntil: parseAssetDateFromCsv(csvField(headerIndex, values, "Airtime Valid Until", "Valid Until")),
     desktopSpecs: csvField(headerIndex, values, "Desktop Specs"),
     purchaseDate: parseAssetDateFromCsv(csvField(headerIndex, values, "Purchase Date")),
