@@ -281,7 +281,10 @@ const TOPBAR_COLLAPSED_KEY = "tarmal-topbar-collapsed";
 const PERFORMANCE_FILTERS_COLLAPSED_KEY = "tarmal-performance-filters-collapsed";
 const TOOLBAR_COLLAPSED_PREFIX = "tarmal-toolbar-";
 const PRESENTATION_HERO_COLLAPSED_KEY = "tarmal-presentation-hero-collapsed";
-let selectedPresentationTypes = [];
+/** Presentation Type default: SAP + Infra only — MOM is opt-in, never part of first-load All. */
+const PRESENTATION_TYPE_FILTER_KEY = "tarmal-presentation-type-filter-v2";
+const DEFAULT_PRESENTATION_TYPES = ["SAP", "Infra"];
+let selectedPresentationTypes = DEFAULT_PRESENTATION_TYPES.slice();
 let selectedPresentationOwner = "all";
 let selectedPresentationPriority = "all";
 let selectedPresentationPeriod = "all";
@@ -353,10 +356,10 @@ const presentationMultiFilters = [
   {
     panel: presentationTypeFilterPanel,
     trigger: presentationTypeFilterTrigger,
-    defaultLabel: "All",
+    defaultLabel: "SAP & Infra",
     staticOptions: ["SAP", "Infra", "MOM"],
     onChange: () => {
-      selectedPresentationTypes = getActivePresentationTypeFilters();
+      syncPresentationTypeSelectionFromDom({ persist: true, snapEmptyToDefault: true });
       schedulePresentationViewRender();
     }
   }
@@ -4656,29 +4659,93 @@ function normalizePresentationTypeFilter(value) {
   return "all";
 }
 
+function sanitizePresentationTypeSelection(values) {
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(values) ? values : []).forEach((value) => {
+    const normalized = normalizePresentationTypeFilter(value);
+    if (normalized === "all" || seen.has(normalized)) return;
+    seen.add(normalized);
+    out.push(normalized);
+  });
+  return out;
+}
+
+function isDefaultPresentationTypeSelection(values) {
+  const selected = sanitizePresentationTypeSelection(values);
+  return selected.length === 2 && selected.includes("SAP") && selected.includes("Infra");
+}
+
+/** localStorage default / missing / invalid → SAP + Infra (MOM never implied). */
+function loadStoredPresentationTypes() {
+  try {
+    const raw = localStorage.getItem(PRESENTATION_TYPE_FILTER_KEY);
+    if (raw == null || raw === "") return DEFAULT_PRESENTATION_TYPES.slice();
+    const parsed = JSON.parse(raw);
+    const cleaned = sanitizePresentationTypeSelection(parsed);
+    // Empty or legacy "all" storage → default non-MOM board.
+    if (!cleaned.length) return DEFAULT_PRESENTATION_TYPES.slice();
+    return cleaned;
+  } catch {
+    return DEFAULT_PRESENTATION_TYPES.slice();
+  }
+}
+
+function persistPresentationTypes(types) {
+  try {
+    const cleaned = sanitizePresentationTypeSelection(types);
+    localStorage.setItem(
+      PRESENTATION_TYPE_FILTER_KEY,
+      JSON.stringify(cleaned.length ? cleaned : DEFAULT_PRESENTATION_TYPES)
+    );
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+function updatePresentationTypeFilterLabel() {
+  if (!presentationTypeFilterTrigger || !presentationTypeFilterPanel) return;
+  const selected = sanitizePresentationTypeSelection(getMultiFilterValues(presentationTypeFilterPanel));
+  let label = "SAP & Infra";
+  if (selected.length === 1) label = selected[0];
+  else if (isDefaultPresentationTypeSelection(selected) || !selected.length) label = "SAP & Infra";
+  else if (selected.length === 3) label = "SAP, Infra & MOM";
+  else label = selected.join(", ");
+  presentationTypeFilterTrigger.textContent = label;
+  const pill = presentationTypeFilterTrigger.closest(".filter-pill, .filters-mega-item");
+  pill?.classList.toggle("is-active", Boolean(selected.length) && !isDefaultPresentationTypeSelection(selected));
+}
+
+function syncPresentationTypeSelectionFromDom({ persist = false, snapEmptyToDefault = false } = {}) {
+  let selected = getActivePresentationTypeFilters();
+  if (snapEmptyToDefault && !selected.length && presentationTypeFilterPanel) {
+    setMultiFilterValues(presentationTypeFilterPanel, DEFAULT_PRESENTATION_TYPES);
+    selected = DEFAULT_PRESENTATION_TYPES.slice();
+  }
+  selectedPresentationTypes = selected.length ? selected : DEFAULT_PRESENTATION_TYPES.slice();
+  updatePresentationTypeFilterLabel();
+  if (persist) persistPresentationTypes(selectedPresentationTypes);
+  return selectedPresentationTypes;
+}
+
 /** Active Presentation types from the multi-select; empty = default (SAP + Infra, no MOM). */
 function getActivePresentationTypeFilters() {
   if (presentationTypeFilterPanel) {
-    return getMultiFilterValues(presentationTypeFilterPanel)
-      .map((value) => normalizePresentationTypeFilter(value))
-      .filter((value) => value !== "all");
+    return sanitizePresentationTypeSelection(getMultiFilterValues(presentationTypeFilterPanel));
   }
-  return Array.isArray(selectedPresentationTypes) ? selectedPresentationTypes.slice() : [];
+  return sanitizePresentationTypeSelection(selectedPresentationTypes);
 }
 
 function ticketMatchesPresentationType(ticket, typeFilters = getActivePresentationTypeFilters()) {
   const selected = Array.isArray(typeFilters)
-    ? typeFilters.map((value) => normalizePresentationTypeFilter(value)).filter((value) => value !== "all")
+    ? sanitizePresentationTypeSelection(typeFilters)
     : (() => {
         const single = normalizePresentationTypeFilter(typeFilters);
         return single === "all" ? [] : [single];
       })();
-  // None selected ("All") → SAP + Infra only; MOM is opt-in via the Type filter.
-  if (!selected.length) {
-    return isExactSapType(ticket?.Type) || isExactInfraType(ticket?.Type);
-  }
-  // OR: match if the ticket is any of the selected types (including MOM when chosen).
-  return selected.some((type) => {
+  // Empty selection → default SAP + Infra only (MOM never implied).
+  const effective = selected.length ? selected : DEFAULT_PRESENTATION_TYPES;
+  return effective.some((type) => {
     if (type === "SAP") return isExactSapType(ticket?.Type);
     if (type === "Infra") return isExactInfraType(ticket?.Type);
     if (type === "MOM") return isExactMomType(ticket?.Type);
@@ -4695,7 +4762,7 @@ function normalizePresentationPriorityFilter(value) {
 }
 
 function syncPresentationFiltersFromDom() {
-  selectedPresentationTypes = getActivePresentationTypeFilters();
+  syncPresentationTypeSelectionFromDom({ persist: false, snapEmptyToDefault: false });
   if (presentationOwnerFilter) {
     selectedPresentationOwner = cleanText(presentationOwnerFilter.value) || "all";
   }
@@ -5501,6 +5568,7 @@ function populateMultiFilter(panel, trigger, values, defaultLabel, labelFormatte
 }
 
 function populatePresentationTypeFilter() {
+  const initial = loadStoredPresentationTypes();
   presentationMultiFilters.forEach((filter) => {
     if (!filter.panel || !filter.trigger) return;
     populateMultiFilter(
@@ -5512,6 +5580,15 @@ function populatePresentationTypeFilter() {
       filter.staticOptions || null,
       filter.onChange || null
     );
+    // First paint / hard refresh: SAP + Infra checked, MOM unchecked (unless user opted in).
+    setMultiFilterValues(filter.panel, initial);
+    selectedPresentationTypes = sanitizePresentationTypeSelection(initial);
+    if (!selectedPresentationTypes.length) {
+      setMultiFilterValues(filter.panel, DEFAULT_PRESENTATION_TYPES);
+      selectedPresentationTypes = DEFAULT_PRESENTATION_TYPES.slice();
+    }
+    updatePresentationTypeFilterLabel();
+    persistPresentationTypes(selectedPresentationTypes);
   });
 }
 
@@ -11481,11 +11558,13 @@ function renderPresentationView(tickets = getValidTickets()) {
   }
 
   const shown = getPresentationTickets(tickets);
-  const typeLabel = !selectedPresentationTypes.length
+  const typeLabel = !selectedPresentationTypes.length || isDefaultPresentationTypeSelection(selectedPresentationTypes)
     ? "SAP & Infra"
     : selectedPresentationTypes.length === 1
       ? selectedPresentationTypes[0]
-      : selectedPresentationTypes.join(", ");
+      : selectedPresentationTypes.length === 3
+        ? "SAP, Infra & MOM"
+        : selectedPresentationTypes.join(", ");
   const ownerLabel = presentationOwnerLabel();
   const priorityLabel = presentationPriorityLabel();
   const searchQuery = getPresentationSearchQuery();
@@ -14556,18 +14635,11 @@ function bindClearTicketFiltersButtons() {
     selectedPresentationPriority = "all";
     selectedPresentationPeriod = "all";
     if (presentationTypeFilterPanel) {
-      presentationTypeFilterPanel.querySelectorAll("input[type='checkbox']").forEach((input) => {
-        input.checked = false;
-      });
-      updateMultiFilterLabel(
-        presentationTypeFilterTrigger,
-        presentationTypeFilterPanel,
-        "All"
-      );
+      setMultiFilterValues(presentationTypeFilterPanel, DEFAULT_PRESENTATION_TYPES);
+      updatePresentationTypeFilterLabel();
     }
-    selectedPresentationTypes = typeof getActivePresentationTypeFilters === "function"
-      ? getActivePresentationTypeFilters()
-      : [];
+    selectedPresentationTypes = DEFAULT_PRESENTATION_TYPES.slice();
+    persistPresentationTypes(selectedPresentationTypes);
     presentationPeriodFilters?.querySelectorAll("[data-period]").forEach((chip) => {
       chip.classList.toggle("is-active", chip.dataset.period === "all");
     });
