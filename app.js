@@ -4656,7 +4656,7 @@ function normalizePresentationTypeFilter(value) {
   return "all";
 }
 
-/** Active Presentation types from the multi-select; empty = all types. */
+/** Active Presentation types from the multi-select; empty = default (SAP + Infra, no MOM). */
 function getActivePresentationTypeFilters() {
   if (presentationTypeFilterPanel) {
     return getMultiFilterValues(presentationTypeFilterPanel)
@@ -4673,9 +4673,11 @@ function ticketMatchesPresentationType(ticket, typeFilters = getActivePresentati
         const single = normalizePresentationTypeFilter(typeFilters);
         return single === "all" ? [] : [single];
       })();
-  // None selected (or "All types") → show every presentation type.
-  if (!selected.length) return true;
-  // OR: match if the ticket is any of the selected types.
+  // None selected ("All") → SAP + Infra only; MOM is opt-in via the Type filter.
+  if (!selected.length) {
+    return isExactSapType(ticket?.Type) || isExactInfraType(ticket?.Type);
+  }
+  // OR: match if the ticket is any of the selected types (including MOM when chosen).
   return selected.some((type) => {
     if (type === "SAP") return isExactSapType(ticket?.Type);
     if (type === "Infra") return isExactInfraType(ticket?.Type);
@@ -5435,6 +5437,7 @@ function closeMultiFilterPanels(exceptPanel = null) {
     if (panel === exceptPanel) return;
     panel.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
+    trigger.closest(".filter-pill, .filters-mega-item")?.classList.remove("is-open");
   });
   if (ticketFormOwnerPanel && ticketFormOwnerPanel !== exceptPanel) {
     ticketFormOwnerPanel.hidden = true;
@@ -6239,30 +6242,59 @@ function alignMultiFilterPanel(panel) {
   if (anchorRect.right - panelRect.width >= 8) panel.classList.add("is-align-end");
 }
 
+function toggleMultiFilterPanel(panel, trigger, { forceOpen = null } = {}) {
+  if (!panel || !trigger) return;
+  const willOpen = forceOpen == null ? panel.hidden : Boolean(forceOpen);
+  if (willOpen) {
+    // Owner/Type/etc. live inside #ticketAdvancedFilters — keep that pane open.
+    const nestedInFilters = Boolean(
+      trigger.closest(".filters-mega, #ticketAdvancedFilters")
+      || panel.closest(".filters-mega, #ticketAdvancedFilters")
+    );
+    closeTicketExclusivePopovers(nestedInFilters ? "filters" : "multi-filter");
+  }
+  closeMultiFilterPanels(willOpen ? panel : null);
+  panel.hidden = !willOpen;
+  if (willOpen) alignMultiFilterPanel(panel);
+  trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  const pill = trigger.closest(".filter-pill, .filters-mega-item");
+  pill?.classList.toggle("is-open", willOpen);
+}
+
 function initMultiFilterControls() {
   allMultiFilters().forEach(({ panel, trigger }) => {
-    trigger.addEventListener("click", (event) => {
+    const onToggleClick = (event) => {
+      event.preventDefault();
       event.stopPropagation();
-      const willOpen = panel.hidden;
-      if (willOpen) {
-        // Owner/Type/etc. live inside #ticketAdvancedFilters — keep that pane open.
-        const nestedInFilters = Boolean(
-          trigger.closest(".filters-mega, #ticketAdvancedFilters")
-          || panel.closest(".filters-mega, #ticketAdvancedFilters")
-        );
-        closeTicketExclusivePopovers(nestedInFilters ? "filters" : "multi-filter");
-      }
-      closeMultiFilterPanels(willOpen ? panel : null);
-      panel.hidden = !willOpen;
-      if (willOpen) alignMultiFilterPanel(panel);
-      trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
-    });
+      toggleMultiFilterPanel(panel, trigger);
+    };
+
+    trigger.addEventListener("click", onToggleClick);
+
+    // Whole pill is clickable — caret sits in pill padding (pointer-events:none),
+    // so clicks on label/chevron never hit the trigger button otherwise.
+    const pill = trigger.closest(".filter-pill, .filters-mega-item");
+    if (pill && pill.dataset.multiFilterPillBound !== "1") {
+      pill.dataset.multiFilterPillBound = "1";
+      pill.addEventListener("click", (event) => {
+        if (event.target.closest(".multi-select-panel")) return;
+        if (event.target.closest(".multi-select-trigger")) return;
+        if (event.target.closest("a, input, select, textarea, button")) return;
+        onToggleClick(event);
+      });
+    }
 
     panel.addEventListener("mousedown", (event) => event.stopPropagation());
     panel.addEventListener("click", (event) => event.stopPropagation());
+    panel.addEventListener("pointerdown", (event) => event.stopPropagation());
   });
 
-  document.addEventListener("click", () => closeMultiFilterPanels());
+  document.addEventListener("click", (event) => {
+    if (event.target?.closest?.(".multi-select-panel, .multi-select-trigger, .filter-pill:has(.multi-select-trigger[aria-expanded='true'])")) {
+      return;
+    }
+    closeMultiFilterPanels();
+  });
   closeMultiFilterPanels();
 }
 
@@ -11423,7 +11455,7 @@ function renderPresentationView(tickets = getValidTickets()) {
 
   const shown = getPresentationTickets(tickets);
   const typeLabel = !selectedPresentationTypes.length
-    ? "SAP, Infra & MOM"
+    ? "SAP & Infra"
     : selectedPresentationTypes.length === 1
       ? selectedPresentationTypes[0]
       : selectedPresentationTypes.join(", ");
@@ -11456,8 +11488,8 @@ function renderPresentationView(tickets = getValidTickets()) {
     presentationDeck.innerHTML = `
       <div class="presentation-empty">
         <p class="eyebrow">Presentation</p>
-        <h3>No matching SAP, Infra, or MOM projects</h3>
-        <p>Set a ticket’s <strong>Type</strong> to SAP, Infra, or MOM (use Edit on Tickets/Projects), or widen the filters above.</p>
+        <h3>No matching presentation projects</h3>
+        <p>Default view shows SAP &amp; Infra. Opt in to <strong>MOM</strong> via Type, or set a ticket’s Type to SAP / Infra / MOM on Tickets/Projects.</p>
         <div class="presentation-empty-actions">
           <button class="primary-button" type="button" data-goto-tab="tickets">Go to Tickets</button>
           <button class="secondary-button" type="button" data-goto-tab="projects">Go to Projects</button>

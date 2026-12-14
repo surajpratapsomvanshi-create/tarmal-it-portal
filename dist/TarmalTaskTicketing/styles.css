@@ -13915,6 +13915,24 @@ button.my-focus-name:focus-visible {
 .presentation-filters.ticket-filters--modern .presentation-filter-field--owner,
 .presentation-filters.ticket-filters--modern .presentation-filter-field--priority {
   overflow: visible;
+  position: relative;
+}
+
+/* Open Type multi-select must stack above Owner/Priority and the kanban deck. */
+.presentation-filters.ticket-filters--modern .filter-pill:has(.multi-select-trigger[aria-expanded="true"]),
+.presentation-filters.ticket-filters--modern .filter-pill.is-open {
+  z-index: 80;
+  overflow: visible;
+}
+
+.presentation-filters.ticket-filters--modern .presentation-filter-field--type .multi-select-panel {
+  z-index: 90;
+}
+
+body.view-focus .presentation-hero:not(.is-collapsed),
+body.present-mode .presentation-hero:not(.is-collapsed) {
+  overflow: visible;
+  z-index: 40;
 }
 
 .presentation-filters.ticket-filters--modern .presentation-filter-field--type .multi-select-trigger,
