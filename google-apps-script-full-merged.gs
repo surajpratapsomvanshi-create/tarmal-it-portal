@@ -4881,7 +4881,7 @@ function parseRecurrenceWeekdays_(raw) {
 
 function parseRecurrenceWeekdaysFromValue_(value) {
   var text = String(value || "").trim();
-  var match = text.match(/^weekly\s*:\s*(.+)$/i);
+  var match = text.match(/^(?:weekly|daily)\s*:\s*(.+)$/i);
   if (!match) return [];
   return parseRecurrenceWeekdays_(match[1]);
 }
@@ -4891,11 +4891,23 @@ function isWeeklyRecurrence_(value) {
   return normalized === "Weekly" || /^Weekly:/i.test(normalized);
 }
 
+function isDailyRecurrence_(value) {
+  var normalized = normalizeRecurrenceValue_(value);
+  return normalized === "Daily" || /^Daily:/i.test(normalized);
+}
+
 function buildWeeklyRecurrenceValue_(days) {
   var ordered = parseRecurrenceWeekdays_(
     Object.prototype.toString.call(days) === "[object Array]" ? days.join(",") : days
   );
   return ordered.length ? ("Weekly:" + ordered.join(",")) : "Weekly";
+}
+
+function buildDailyRecurrenceValue_(days) {
+  var ordered = parseRecurrenceWeekdays_(
+    Object.prototype.toString.call(days) === "[object Array]" ? days.join(",") : days
+  );
+  return ordered.length ? ("Daily:" + ordered.join(",")) : "Daily";
 }
 
 function normalizeRecurrenceValue_(value) {
@@ -4905,6 +4917,10 @@ function normalizeRecurrenceValue_(value) {
   if (lower === "daily" || lower === "day") return "Daily";
   if (lower === "weekly" || lower === "week") return "Weekly";
   if (lower === "monthly" || lower === "month") return "Monthly";
+  var dailyDaysMatch = text.match(/^daily\s*:\s*(.+)$/i);
+  if (dailyDaysMatch) {
+    return buildDailyRecurrenceValue_(dailyDaysMatch[1]);
+  }
   var weeklyDaysMatch = text.match(/^weekly\s*:\s*(.+)$/i);
   if (weeklyDaysMatch) {
     return buildWeeklyRecurrenceValue_(weeklyDaysMatch[1]);
@@ -4946,19 +4962,20 @@ function advanceRecurrenceDateKey_(dateKey, recurrence) {
   if (!base || !normalized) return todaySheetDateKey_();
 
   const next = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  var weekdays = parseRecurrenceWeekdaysFromValue_(normalized);
+  // Daily:Mon,Tue and Weekly:Mon,Tue both spawn on the next selected weekday.
+  if (weekdays.length) {
+    for (var offset = 1; offset <= 7; offset++) {
+      var candidate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
+      var abbr = RECURRENCE_JS_DAY_TO_ABBR_[candidate.getDay()];
+      if (weekdays.indexOf(abbr) >= 0) {
+        return formatDateKeyFromDate_(candidate);
+      }
+    }
+  }
   if (normalized === "Daily") {
     next.setDate(next.getDate() + 1);
   } else if (isWeeklyRecurrence_(normalized)) {
-    var weekdays = parseRecurrenceWeekdaysFromValue_(normalized);
-    if (weekdays.length) {
-      for (var offset = 1; offset <= 7; offset++) {
-        var candidate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
-        var abbr = RECURRENCE_JS_DAY_TO_ABBR_[candidate.getDay()];
-        if (weekdays.indexOf(abbr) >= 0) {
-          return formatDateKeyFromDate_(candidate);
-        }
-      }
-    }
     next.setDate(next.getDate() + 7);
   } else if (normalized === "Monthly") {
     next.setMonth(next.getMonth() + 1);
