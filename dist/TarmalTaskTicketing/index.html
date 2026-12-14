@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=270">
+    <link rel="stylesheet" href="./styles.css?v=271">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=298" defer></script>
+    <script src="./app.js?v=299" defer></script>
     <script src="./assets.js?v=49" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
@@ -1673,6 +1673,19 @@
                     <span>Every N days</span>
                     <input type="number" name="RecurrenceCustomDays" id="ticketFormRecurrenceCustomDays" min="1" max="365" value="14">
                   </label>
+                  <div class="field field-span-all recurrence-days-wrap" id="ticketFormRecurrenceDaysWrap" hidden>
+                    <span>Days of the week</span>
+                    <div class="recurrence-day-chips" role="group" aria-label="Days of the week">
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Mon"><span>Mon</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Tue"><span>Tue</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Wed"><span>Wed</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Thu"><span>Thu</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Fri"><span>Fri</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Sat"><span>Sat</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Sun"><span>Sun</span></label>
+                    </div>
+                    <p class="ticket-form-grid-note">Leave unchecked for the same weekday each week. Select one or more days (e.g. Mon + Tue) for those weekdays only.</p>
+                  </div>
                   <p class="ticket-form-grid-note">This ticket keeps Recurring checked until the next copy is created, then the new ticket inherits the schedule. Uncheck Recurring and save to stop further copies. Type is unrelated to recurrence.</p>
                 </div>
               </div>
@@ -1872,6 +1885,19 @@
                     <span>Every N days</span>
                     <input type="number" name="RecurrenceCustomDays" id="ticketEditRecurrenceCustomDays" min="1" max="365" value="14">
                   </label>
+                  <div class="field field-span-all recurrence-days-wrap" id="ticketEditRecurrenceDaysWrap" hidden>
+                    <span>Days of the week</span>
+                    <div class="recurrence-day-chips" role="group" aria-label="Days of the week">
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Mon"><span>Mon</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Tue"><span>Tue</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Wed"><span>Wed</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Thu"><span>Thu</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Fri"><span>Fri</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Sat"><span>Sat</span></label>
+                      <label class="recurrence-day-chip"><input type="checkbox" name="RecurrenceDays" value="Sun"><span>Sun</span></label>
+                    </div>
+                    <p class="ticket-form-grid-note">Leave unchecked for the same weekday each week. Select one or more days (e.g. Mon + Tue) for those weekdays only.</p>
+                  </div>
                   <p class="ticket-form-grid-note" id="ticketEditRecurrenceHint">The next copy inherits Recurring + interval. Completing this ticket does not stop the series — uncheck Recurring and save to stop.</p>
                 </div>
               </div>

@@ -4970,12 +4970,79 @@ tbody tr.is-unsynced > td:first-child {
 
 /* Author display:grid would otherwise override the [hidden] attribute */
 .recurrence-form-controls[hidden],
-.recurrence-form-field .field[hidden] {
+.recurrence-form-field .field[hidden],
+.recurrence-days-wrap[hidden] {
   display: none !important;
 }
 
 .recurrence-form-controls .ticket-form-grid-note {
   grid-column: 1 / -1;
+  margin: 0;
+}
+
+.recurrence-days-wrap {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+}
+
+.recurrence-days-wrap > span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.recurrence-day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recurrence-day-chip {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.recurrence-day-chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.recurrence-day-chip span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel, #fff);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.recurrence-day-chip input:focus-visible + span {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: 2px;
+}
+
+.recurrence-day-chip input:checked + span {
+  border-color: var(--accent, #2563eb);
+  background: color-mix(in srgb, var(--accent, #2563eb) 14%, transparent);
+  color: var(--accent, #2563eb);
+}
+
+.recurrence-days-wrap .ticket-form-grid-note {
   margin: 0;
 }
 

@@ -4850,6 +4850,54 @@ function setupDriveAccess() {
    recurrence. Uncheck Recurring + save (or soft-delete) to stop the series.
 ===================================================== */
 
+var RECURRENCE_WEEKDAY_ORDER_ = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+var RECURRENCE_JS_DAY_TO_ABBR_ = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function recurrenceWeekdayAlias_(token) {
+  var key = String(token || "").trim().toLowerCase();
+  if (key === "mon" || key === "monday" || key === "1") return "Mon";
+  if (key === "tue" || key === "tues" || key === "tuesday" || key === "2") return "Tue";
+  if (key === "wed" || key === "wednesday" || key === "3") return "Wed";
+  if (key === "thu" || key === "thur" || key === "thurs" || key === "thursday" || key === "4") return "Thu";
+  if (key === "fri" || key === "friday" || key === "5") return "Fri";
+  if (key === "sat" || key === "saturday" || key === "6") return "Sat";
+  if (key === "sun" || key === "sunday" || key === "0" || key === "7") return "Sun";
+  return "";
+}
+
+function parseRecurrenceWeekdays_(raw) {
+  var seen = {};
+  var parts = String(raw || "").split(/[,|;/\s]+/);
+  for (var i = 0; i < parts.length; i++) {
+    var abbr = recurrenceWeekdayAlias_(parts[i]);
+    if (abbr) seen[abbr] = true;
+  }
+  var ordered = [];
+  for (var d = 0; d < RECURRENCE_WEEKDAY_ORDER_.length; d++) {
+    if (seen[RECURRENCE_WEEKDAY_ORDER_[d]]) ordered.push(RECURRENCE_WEEKDAY_ORDER_[d]);
+  }
+  return ordered;
+}
+
+function parseRecurrenceWeekdaysFromValue_(value) {
+  var text = String(value || "").trim();
+  var match = text.match(/^weekly\s*:\s*(.+)$/i);
+  if (!match) return [];
+  return parseRecurrenceWeekdays_(match[1]);
+}
+
+function isWeeklyRecurrence_(value) {
+  var normalized = normalizeRecurrenceValue_(value);
+  return normalized === "Weekly" || /^Weekly:/i.test(normalized);
+}
+
+function buildWeeklyRecurrenceValue_(days) {
+  var ordered = parseRecurrenceWeekdays_(
+    Object.prototype.toString.call(days) === "[object Array]" ? days.join(",") : days
+  );
+  return ordered.length ? ("Weekly:" + ordered.join(",")) : "Weekly";
+}
+
 function normalizeRecurrenceValue_(value) {
   const text = String(value || "").trim();
   if (!text) return "";
@@ -4857,6 +4905,10 @@ function normalizeRecurrenceValue_(value) {
   if (lower === "daily" || lower === "day") return "Daily";
   if (lower === "weekly" || lower === "week") return "Weekly";
   if (lower === "monthly" || lower === "month") return "Monthly";
+  var weeklyDaysMatch = text.match(/^weekly\s*:\s*(.+)$/i);
+  if (weeklyDaysMatch) {
+    return buildWeeklyRecurrenceValue_(weeklyDaysMatch[1]);
+  }
   const everyMatch = lower.match(/^every\s*:?\s*(\d+)\s*(d|day|days)?$/i)
     || lower.match(/^every:(\d+)$/i);
   if (everyMatch) {
@@ -4896,7 +4948,17 @@ function advanceRecurrenceDateKey_(dateKey, recurrence) {
   const next = new Date(base.getFullYear(), base.getMonth(), base.getDate());
   if (normalized === "Daily") {
     next.setDate(next.getDate() + 1);
-  } else if (normalized === "Weekly") {
+  } else if (isWeeklyRecurrence_(normalized)) {
+    var weekdays = parseRecurrenceWeekdaysFromValue_(normalized);
+    if (weekdays.length) {
+      for (var offset = 1; offset <= 7; offset++) {
+        var candidate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
+        var abbr = RECURRENCE_JS_DAY_TO_ABBR_[candidate.getDay()];
+        if (weekdays.indexOf(abbr) >= 0) {
+          return formatDateKeyFromDate_(candidate);
+        }
+      }
+    }
     next.setDate(next.getDate() + 7);
   } else if (normalized === "Monthly") {
     next.setMonth(next.getMonth() + 1);
@@ -4907,6 +4969,22 @@ function advanceRecurrenceDateKey_(dateKey, recurrence) {
     next.setDate(next.getDate() + 1);
   }
   return formatDateKeyFromDate_(next);
+}
+
+/**
+ * If RecurrenceNext lands on a non-selected weekday (legacy / edited schedule),
+ * snap forward to the next selected day so spawn does not create off-schedule rows.
+ */
+function snapRecurrenceNextToSchedule_(dateKey, recurrence) {
+  var normalized = normalizeRecurrenceValue_(recurrence);
+  var weekdays = parseRecurrenceWeekdaysFromValue_(normalized);
+  if (!weekdays.length) return dateKey;
+  var base = parseSheetDateKey_(dateKey);
+  if (!base) return dateKey;
+  var abbr = RECURRENCE_JS_DAY_TO_ABBR_[base.getDay()];
+  if (weekdays.indexOf(abbr) >= 0) return dateKey;
+  var prior = addDaysToDateKey_(dateKey, -1);
+  return advanceRecurrenceDateKey_(prior || dateKey, normalized);
 }
 
 function addDaysToDateKey_(dateKey, days) {
@@ -5817,6 +5895,8 @@ function processRecurringTickets() {
         if (!isRecurringTemplateActive_(active)) break;
 
         const recurrenceValue = normalizeRecurrenceValue_(active.Recurrence || active.recurrence || "");
+        nextKey = snapRecurrenceNextToSchedule_(nextKey, recurrenceValue);
+        if (!nextKey || nextKey > todayKey) break;
         const followingNext = advanceRecurrenceDateKey_(nextKey, recurrenceValue);
         const byId = buildTicketIdMap_(tickets);
         const seriesRootId = resolveRecurringSeriesRootId_(active, byId)

@@ -8912,6 +8912,49 @@ function ticketFromFormData(data, owner = "") {
   };
 }
 
+const RECURRENCE_WEEKDAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const RECURRENCE_JS_DAY_TO_ABBR = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const RECURRENCE_WEEKDAY_ALIASES = {
+  mon: "Mon", monday: "Mon", "1": "Mon",
+  tue: "Tue", tues: "Tue", tuesday: "Tue", "2": "Tue",
+  wed: "Wed", wednesday: "Wed", "3": "Wed",
+  thu: "Thu", thur: "Thu", thurs: "Thu", thursday: "Thu", "4": "Thu",
+  fri: "Fri", friday: "Fri", "5": "Fri",
+  sat: "Sat", saturday: "Sat", "6": "Sat",
+  sun: "Sun", sunday: "Sun", "0": "Sun", "7": "Sun"
+};
+
+function parseRecurrenceWeekdays(raw) {
+  const seen = new Set();
+  const parts = String(raw || "").split(/[,|;/\s]+/);
+  for (const part of parts) {
+    const key = String(part || "").trim().toLowerCase();
+    if (!key) continue;
+    const abbr = RECURRENCE_WEEKDAY_ALIASES[key];
+    if (abbr) seen.add(abbr);
+  }
+  return RECURRENCE_WEEKDAY_ORDER.filter((day) => seen.has(day));
+}
+
+function parseRecurrenceWeekdaysFromValue(value) {
+  const text = String(value || "").trim();
+  const match = text.match(/^weekly\s*:\s*(.+)$/i);
+  if (!match) return [];
+  return parseRecurrenceWeekdays(match[1]);
+}
+
+function isWeeklyRecurrence(value) {
+  const normalized = normalizeRecurrenceValue(value);
+  return normalized === "Weekly" || /^Weekly:/i.test(normalized);
+}
+
+function buildWeeklyRecurrenceValue(days) {
+  const ordered = parseRecurrenceWeekdays(
+    Array.isArray(days) ? days.join(",") : days
+  );
+  return ordered.length ? `Weekly:${ordered.join(",")}` : "Weekly";
+}
+
 function normalizeRecurrenceValue(value) {
   const text = String(value || "").trim();
   if (!text) return "";
@@ -8919,6 +8962,10 @@ function normalizeRecurrenceValue(value) {
   if (lower === "daily" || lower === "day") return "Daily";
   if (lower === "weekly" || lower === "week") return "Weekly";
   if (lower === "monthly" || lower === "month") return "Monthly";
+  const weeklyDaysMatch = text.match(/^weekly\s*:\s*(.+)$/i);
+  if (weeklyDaysMatch) {
+    return buildWeeklyRecurrenceValue(weeklyDaysMatch[1]);
+  }
   const everyMatch = lower.match(/^every\s*:?\s*(\d+)\s*(d|day|days)?$/i)
     || lower.match(/^every:(\d+)$/i);
   if (everyMatch) {
@@ -9112,6 +9159,10 @@ function formatRecurrenceLabel(value) {
   if (!normalized) return "";
   if (normalized === "Daily") return "Daily";
   if (normalized === "Weekly") return "Weekly";
+  if (/^Weekly:/i.test(normalized)) {
+    const days = parseRecurrenceWeekdaysFromValue(normalized);
+    return days.length ? `Weekly (${days.join(", ")})` : "Weekly";
+  }
   if (normalized === "Monthly") return "Monthly";
   if (/^Every:\d+$/i.test(normalized)) {
     const days = normalized.split(":")[1];
@@ -9129,8 +9180,22 @@ function advanceRecurrenceDateValue(dateValue, recurrence) {
   const parsed = parseTicketDate(dateValue) || new Date();
   const next = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
   if (normalized === "Daily") next.setDate(next.getDate() + 1);
-  else if (normalized === "Weekly") next.setDate(next.getDate() + 7);
-  else if (normalized === "Monthly") next.setMonth(next.getMonth() + 1);
+  else if (isWeeklyRecurrence(normalized)) {
+    const weekdays = parseRecurrenceWeekdaysFromValue(normalized);
+    if (weekdays.length) {
+      for (let offset = 1; offset <= 7; offset += 1) {
+        const candidate = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate() + offset);
+        const abbr = RECURRENCE_JS_DAY_TO_ABBR[candidate.getDay()];
+        if (weekdays.includes(abbr)) {
+          const year = candidate.getFullYear();
+          const month = String(candidate.getMonth() + 1).padStart(2, "0");
+          const day = String(candidate.getDate()).padStart(2, "0");
+          return `${year}-${month}-${day}`;
+        }
+      }
+    }
+    next.setDate(next.getDate() + 7);
+  } else if (normalized === "Monthly") next.setMonth(next.getMonth() + 1);
   else if (/^Every:\d+$/i.test(normalized)) {
     next.setDate(next.getDate() + Math.max(1, Number(normalized.split(":")[1]) || 1));
   } else {
@@ -9140,6 +9205,26 @@ function advanceRecurrenceDateValue(dateValue, recurrence) {
   const month = String(next.getMonth() + 1).padStart(2, "0");
   const day = String(next.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function readRecurrenceDaysFromForm(prefixOrForm) {
+  const root = typeof prefixOrForm === "string"
+    ? document.querySelector(`#${prefixOrForm}RecurrenceDaysWrap`)
+    : prefixOrForm;
+  if (!root) return [];
+  return Array.from(root.querySelectorAll('input[name="RecurrenceDays"]:checked'))
+    .map((input) => input.value);
+}
+
+function setRecurrenceDayChips(prefix, days) {
+  const wrap = document.querySelector(`#${prefix}RecurrenceDaysWrap`);
+  if (!wrap) return;
+  const selected = new Set(parseRecurrenceWeekdays(
+    Array.isArray(days) ? days.join(",") : days
+  ));
+  wrap.querySelectorAll('input[name="RecurrenceDays"]').forEach((input) => {
+    input.checked = selected.has(input.value);
+  });
 }
 
 function readRecurrenceFromFormData(data) {
@@ -9154,6 +9239,11 @@ function readRecurrenceFromFormData(data) {
   if (interval === "Custom") {
     const days = Math.max(1, Math.min(365, Number(data.get("RecurrenceCustomDays")) || 14));
     value = `Every:${days}`;
+  } else if (interval === "Weekly") {
+    const selectedDays = parseRecurrenceWeekdays(
+      data.getAll ? data.getAll("RecurrenceDays") : []
+    );
+    value = buildWeeklyRecurrenceValue(selectedDays);
   } else {
     value = normalizeRecurrenceValue(interval);
   }
@@ -9163,9 +9253,16 @@ function readRecurrenceFromFormData(data) {
   const startKey = canonicalizeTicketDate(data.get("Start date") || "") || getTodayDateValue();
   const existingNext = canonicalizeTicketDate(data.get("RecurrenceNext") || "")
     || canonicalizeTicketDate(activeEditTicket?.RecurrenceNext || "");
-  const next = existingNext && existingNext > startKey
-    ? existingNext
-    : advanceRecurrenceDateValue(startKey, value);
+  const computedNext = advanceRecurrenceDateValue(startKey, value);
+  let next = existingNext && existingNext > startKey ? existingNext : computedNext;
+  const weekdays = parseRecurrenceWeekdaysFromValue(value);
+  if (weekdays.length) {
+    const parsedNext = parseTicketDate(next);
+    const nextAbbr = parsedNext ? RECURRENCE_JS_DAY_TO_ABBR[parsedNext.getDay()] : "";
+    if (!nextAbbr || !weekdays.includes(nextAbbr) || next <= startKey) {
+      next = computedNext;
+    }
+  }
   return { value, next };
 }
 
@@ -9175,6 +9272,7 @@ function setRecurrenceFormState(prefix, ticket = null) {
   const interval = document.querySelector(`#${prefix}RecurrenceInterval`);
   const customWrap = document.querySelector(`#${prefix}RecurrenceCustomWrap`);
   const customDays = document.querySelector(`#${prefix}RecurrenceCustomDays`);
+  const daysWrap = document.querySelector(`#${prefix}RecurrenceDaysWrap`);
   if (!toggle || !controls || !interval) return;
 
   // Empty Recurrence + RecurrenceParentId: resolve interval from series in memory
@@ -9198,14 +9296,23 @@ function setRecurrenceFormState(prefix, ticket = null) {
   if (/^Every:\d+$/i.test(recurrence)) {
     interval.value = "Custom";
     if (customDays) customDays.value = String(Number(recurrence.split(":")[1]) || 14);
-  } else if (recurrence === "Daily" || recurrence === "Weekly" || recurrence === "Monthly") {
+    setRecurrenceDayChips(prefix, []);
+  } else if (isWeeklyRecurrence(recurrence)) {
+    interval.value = "Weekly";
+    setRecurrenceDayChips(prefix, parseRecurrenceWeekdaysFromValue(recurrence));
+  } else if (recurrence === "Daily" || recurrence === "Monthly") {
     interval.value = recurrence;
+    setRecurrenceDayChips(prefix, []);
   } else if (!enabled) {
     interval.value = "Weekly";
+    setRecurrenceDayChips(prefix, []);
   }
 
   if (customWrap) {
     customWrap.hidden = !enabled || interval.value !== "Custom";
+  }
+  if (daysWrap) {
+    daysWrap.hidden = !enabled || interval.value !== "Weekly";
   }
 
   const nextInput = document.querySelector(`#${prefix}RecurrenceNext`);
@@ -9233,6 +9340,7 @@ function syncRecurrenceFormVisibility(prefix) {
   const controls = document.querySelector(`#${prefix}RecurrenceControls`);
   const interval = document.querySelector(`#${prefix}RecurrenceInterval`);
   const customWrap = document.querySelector(`#${prefix}RecurrenceCustomWrap`);
+  const daysWrap = document.querySelector(`#${prefix}RecurrenceDaysWrap`);
   if (!toggle || !controls) return;
 
   if (toggle.checked && interval) {
@@ -9248,6 +9356,9 @@ function syncRecurrenceFormVisibility(prefix) {
   controls.hidden = !toggle.checked;
   if (customWrap && interval) {
     customWrap.hidden = !toggle.checked || interval.value !== "Custom";
+  }
+  if (daysWrap && interval) {
+    daysWrap.hidden = !toggle.checked || interval.value !== "Weekly";
   }
 }
 
