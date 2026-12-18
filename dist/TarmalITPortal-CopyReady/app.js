@@ -5215,6 +5215,24 @@ function getMultiFilterValues(panel) {
   return [...panel.querySelectorAll("input[type='checkbox']:checked")].map((input) => input.value);
 }
 
+/** Status multi-select match — exact value first, then statusClass aliases (Complete/Completed/Done). */
+function ticketMatchesSelectedStatuses(ticket, statusValues) {
+  if (!Array.isArray(statusValues) || !statusValues.length) return true;
+  const raw = ticket?.Status;
+  if (statusValues.includes(raw)) return true;
+  const ticketCls = statusClass(raw);
+  return statusValues.some((value) => statusClass(value) === ticketCls);
+}
+
+function enforceSelectedStatuses(tickets, statusValues) {
+  if (!Array.isArray(statusValues) || !statusValues.length) {
+    return Array.isArray(tickets) ? tickets : [];
+  }
+  return (Array.isArray(tickets) ? tickets : []).filter((ticket) =>
+    ticketMatchesSelectedStatuses(ticket, statusValues)
+  );
+}
+
 function updateMultiFilterLabel(trigger, panel, defaultLabel, labelFormatter = null) {
   const selected = getMultiFilterValues(panel);
   if (!selected.length) {
@@ -5815,7 +5833,7 @@ function applyTicketFilters(tickets) {
     if (focusOnly && !isMyFocusTicket(ticket)) return false;
     if (outsideHoursOnly && !completionOutsideOffice(ticket)) return false;
     if (completedDateOnly && !isTicketCompletedInActiveDateFilter(ticket)) return false;
-    if (statusValues.length && !statusValues.includes(ticket.Status)) return false;
+    if (!ticketMatchesSelectedStatuses(ticket, statusValues)) return false;
     if (ownerValues.length && !ownerValues.includes(ticket.Owner)) return false;
     if (!ticketMatchesSelectedTypes(ticket, typeValues)) return false;
     if (priorityValues.length && !priorityValues.includes(ticket.Priority)) return false;
@@ -5832,8 +5850,12 @@ function applyTicketFilters(tickets) {
   if (completedDateOnly) return filtered;
   // Focus Mode lists only starred tickets; do not pull in unstarred parents or siblings.
   if (focusOnly) return filtered;
-  // Always keep parent↔subtask families together across type/status/owner filters.
-  return expandFilteredTicketsWithSubtaskFamily(filtered, tickets);
+  // Keep parent↔subtask families together across type/owner filters, then re-enforce
+  // Status so unchecked values (e.g. Completed) never reappear as siblings/children.
+  return enforceSelectedStatuses(
+    expandFilteredTicketsWithSubtaskFamily(filtered, tickets),
+    statusValues
+  );
 }
 
 function applyProjectFilters(tickets) {
@@ -5845,7 +5867,7 @@ function applyProjectFilters(tickets) {
   const priorityValues = getMultiFilterValues(projectPriorityFilterPanel);
 
   const filtered = tickets.filter((ticket) => {
-    if (statusValues.length && !statusValues.includes(ticket.Status)) return false;
+    if (!ticketMatchesSelectedStatuses(ticket, statusValues)) return false;
     if (ownerValues.length && !ownerValues.includes(ticket.Owner)) return false;
     if (raisedByValues.length && !raisedByValues.includes(ticket["Raised By"])) return false;
     if (typeValues.length) {
@@ -5857,8 +5879,11 @@ function applyProjectFilters(tickets) {
     return ticketSearchHaystack(ticket).includes(search);
   });
 
-  // Always keep parent↔subtask families together (e.g. Daily SAP under a project parent).
-  return expandFilteredTicketsWithSubtaskFamily(filtered, tickets);
+  // Keep parent↔subtask families together, then re-enforce Status (no unchecked statuses).
+  return enforceSelectedStatuses(
+    expandFilteredTicketsWithSubtaskFamily(filtered, tickets),
+    statusValues
+  );
 }
 
 function setProjectSortFilter(sortKey = DEFAULT_TICKET_SORT) {
@@ -13955,13 +13980,22 @@ function getFilteredDisplayedTickets() {
       .sort((a, b) => ticketCompletionSortKey(b).localeCompare(ticketCompletionSortKey(a)));
   }
   lastOutsideHoursSheetRows = new Set();
-  let displayed = sortTickets(
-    filtered,
-    ticketSortFilter?.value || DEFAULT_TICKET_SORT,
-    { includeCompleted: statusFilterIncludesCompleted(ticketStatusFilterPanel) }
-  );
+  const statusValues = getMultiFilterValues(ticketStatusFilterPanel);
+  const includeCompleted = statusFilterIncludesCompleted(ticketStatusFilterPanel);
+  const sortKey = ticketSortFilter?.value || DEFAULT_TICKET_SORT;
+  let displayed = sortTickets(filtered, sortKey, { includeCompleted });
   // Type sorts (sap/infra) and open-only sorts can drop family members — re-attach, then glue.
   displayed = expandFilteredTicketsWithSubtaskFamily(displayed, filtered);
+  // Status multi-select wins over family re-attach (Completed unchecked ⇒ no Completed rows).
+  if (statusValues.length) {
+    displayed = enforceSelectedStatuses(displayed, statusValues);
+  } else if (
+    !includeCompleted
+    && (sortKey === "milestone-open-desc" || sortKey === "important-remarks-first")
+  ) {
+    // Open-only sorts must stay open after family re-attach when Status is All.
+    displayed = displayed.filter(isOpenTicket);
+  }
   if (search) {
     autoExpandParentsForNewSearch(search, displayed, "tickets");
   } else {
@@ -13973,13 +14007,20 @@ function getFilteredDisplayedTickets() {
 function getFilteredDisplayedProjectTickets() {
   const search = cleanText(projectSearchFilter?.value);
   const filtered = applyProjectFilters(getProjectTickets());
-  let displayed = sortTickets(
-    filtered,
-    projectSortFilter?.value || DEFAULT_TICKET_SORT,
-    { includeCompleted: statusFilterIncludesCompleted(projectStatusFilterPanel) }
-  );
+  const statusValues = getMultiFilterValues(projectStatusFilterPanel);
+  const includeCompleted = statusFilterIncludesCompleted(projectStatusFilterPanel);
+  const sortKey = projectSortFilter?.value || DEFAULT_TICKET_SORT;
+  let displayed = sortTickets(filtered, sortKey, { includeCompleted });
   // Re-attach family after sort so Daily SAP/Infra subtasks stay under their project parent.
   displayed = expandFilteredTicketsWithSubtaskFamily(displayed, filtered);
+  if (statusValues.length) {
+    displayed = enforceSelectedStatuses(displayed, statusValues);
+  } else if (
+    !includeCompleted
+    && (sortKey === "milestone-open-desc" || sortKey === "important-remarks-first")
+  ) {
+    displayed = displayed.filter(isOpenTicket);
+  }
   if (search) {
     autoExpandParentsForNewSearch(search, displayed, "projects");
   } else {
