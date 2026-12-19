@@ -3848,6 +3848,7 @@ function setSelectedPerformancePeriod(periodId) {
   performancePeriodFilters?.querySelectorAll("[data-period]").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.period === selectedPerformancePeriod);
   });
+  syncSelectFilterPillStates();
 }
 
 function isSameCalendarDay(value) {
@@ -6530,19 +6531,45 @@ function initAllFiltersMegaMenus() {
   });
 }
 
+function isDefaultFilterValue(value) {
+  const text = String(value || "").trim();
+  return !text || text === "all" || text === "All";
+}
+
+function syncFiltersMegaItemStates(root = document) {
+  root.querySelectorAll(".filters-mega-item").forEach((item) => {
+    const select = item.querySelector("select");
+    const date = item.querySelector("input[type='date']");
+    const checkbox = item.querySelector("input[type='checkbox']");
+    const period = item.querySelector("[data-period]");
+    let active = item.classList.contains("is-active");
+    if (select) active = !isDefaultFilterValue(select.value);
+    else if (date) active = Boolean(String(date.value || "").trim());
+    else if (checkbox) active = Boolean(checkbox.checked);
+    else if (period) {
+      const chips = [...item.querySelectorAll("[data-period]")];
+      const activeChip = chips.find((chip) => chip.classList.contains("is-active"));
+      const periodId = activeChip?.dataset.period || "";
+      const defaultPeriod = item.closest("#presentationAdvancedFilters") ? "all" : "today";
+      active = Boolean(periodId) && periodId !== defaultPeriod;
+      if (item.querySelector("#presentationCustomRange:not([hidden])")) active = true;
+    }
+    item.classList.toggle("is-active", active);
+  });
+}
+
 function syncSelectFilterPillStates(root = document) {
   root.querySelectorAll(".ticket-filters--modern .filter-pill, .performance-filter-pills .filter-pill").forEach((pill) => {
     const select = pill.querySelector("select");
     if (!select) return;
-    const value = String(select.value || "").trim();
-    const isDefault = !value || value === "all" || value === "All";
-    pill.classList.toggle("is-active", !isDefault);
+    pill.classList.toggle("is-active", !isDefaultFilterValue(select.value));
   });
   root.querySelectorAll(".ticket-filters--modern .filter-search-modern").forEach((wrap) => {
     const input = wrap.querySelector("input[type='search'], input:not([type])");
     if (!input) return;
     wrap.classList.toggle("is-active", Boolean(String(input.value || "").trim()));
   });
+  syncFiltersMegaItemStates(root);
 }
 
 function initFilterOverlayStability() {
@@ -6562,6 +6589,7 @@ function initFilterOverlayStability() {
 function initTicketFilterChrome() {
   initAllFiltersMegaMenus();
   initFilterOverlayStability();
+  syncSelectFilterPillStates();
 
   ticketSearchFilter?.addEventListener("input", () => syncTicketFilterPillStates());
   ticketSortFilter?.addEventListener("change", () => syncTicketFilterPillStates());
@@ -7088,8 +7116,8 @@ function initTopbarCollapse() {
 }
 
 function initPerformanceFilterSidebar() {
-  const collapsed = localStorage.getItem(PERFORMANCE_FILTERS_COLLAPSED_KEY) === "1";
-  setPerformanceFiltersCollapsed(collapsed);
+  // Filters now use the Tickets hover mega-menu; keep the toolbar expanded.
+  setPerformanceFiltersCollapsed(false);
 
   togglePerformanceFiltersButton?.addEventListener("click", () => {
     setPerformanceFiltersCollapsed(true);
@@ -14880,6 +14908,7 @@ presentationPeriodFilters?.querySelectorAll("[data-period]").forEach((button) =>
       chip.classList.toggle("is-active", chip === button);
     });
     syncPresentationCustomRangeVisibility();
+    syncSelectFilterPillStates();
     schedulePresentationViewRender();
   });
 });
@@ -15026,6 +15055,7 @@ function bindClearTicketFiltersButtons() {
     if (customRange) customRange.hidden = true;
     if (presentationDateFrom) presentationDateFrom.value = "";
     if (presentationDateTo) presentationDateTo.value = "";
+    syncPresentationCustomRangeVisibility();
     syncSelectFilterPillStates();
     if (typeof schedulePresentationViewRender === "function") schedulePresentationViewRender();
   });
@@ -15042,12 +15072,21 @@ function bindClearTicketFiltersButtons() {
   });
 
   document.addEventListener("change", (event) => {
-    const select = event.target?.closest?.(".ticket-filters--modern select, .performance-filter-pills select");
-    if (select) syncSelectFilterPillStates(select.closest(".ticket-filters--modern, .performance-filter-pills") || document);
+    const select = event.target?.closest?.(".ticket-filters--modern select, .performance-filter-pills select, .filters-mega select");
+    if (select) {
+      syncSelectFilterPillStates(select.closest(".ticket-filters--modern, .performance-filter-pills, .filters-mega") || document);
+      return;
+    }
+    const megaControl = event.target?.closest?.(".filters-mega input[type='date'], .filters-mega input[type='checkbox']");
+    if (megaControl) syncSelectFilterPillStates(megaControl.closest(".filters-mega") || document);
   });
   document.addEventListener("input", (event) => {
     const search = event.target?.closest?.(".ticket-filters--modern .filter-search-modern input");
     if (search) syncSelectFilterPillStates(search.closest(".ticket-filters--modern") || document);
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target?.closest?.("#clearAssetFilters, #clearConsumableFilters, #clearDocumentFilters, #clearProcurementFilters")) return;
+    window.requestAnimationFrame(() => syncSelectFilterPillStates());
   });
 }
 

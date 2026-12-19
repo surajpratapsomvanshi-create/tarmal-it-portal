@@ -6213,9 +6213,48 @@ tbody tr.milestone-today:not(.status-blocked):hover {
   box-shadow: none;
 }
 
-.filters-mega-item--focus {
+.filters-mega-item--focus,
+.filters-mega-item--wide {
   grid-column: 1 / -1;
   justify-content: flex-start;
+}
+
+.filters-mega-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin-top: 2px;
+  color: var(--ink, #18181b);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filters-mega-toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue, #008fd3);
+}
+
+.filters-mega-custom-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.filters-mega-custom-range[hidden] {
+  display: none !important;
+}
+
+.filters-mega .performance-period-filters,
+.filters-mega .presentation-period-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 .filters-mega-control-btn {
@@ -6394,6 +6433,10 @@ body:has(.filters-mega:not([hidden])) .my-focus-note {
 
   .filters-mega-footer {
     margin: 0 12px 12px;
+  }
+
+  .filters-mega-custom-range {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -14005,8 +14048,49 @@ body.present-mode .presentation-hero:not(.is-collapsed) {
   display: none !important;
 }
 
+/* Type lives in the hover Filters pane — use the same mega control look as Tickets. */
+.presentation-filters.ticket-filters--modern .filters-mega-item.presentation-filter-field--type .multi-select-trigger,
+.presentation-filters.ticket-filters--modern .filters-mega-item.presentation-filter-field--type .multi-select-trigger:hover {
+  display: flex !important;
+  align-items: center;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  max-height: 36px !important;
+  padding: 0 28px 0 12px !important;
+  border: 1px solid var(--line-strong, #d4d4d8) !important;
+  border-radius: 8px !important;
+  background: #fff !important;
+  background-image: none !important;
+  color: var(--ink, #18181b);
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  text-align: left;
+  box-shadow: none !important;
+}
+
 .performance-filters.ticket-filters--modern {
-  margin-top: 10px;
+  margin-top: 0;
+}
+
+.performance-layout > .filter-sidebar.filter-sidebar--toolbar {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.ticket-filters--modern .filter-toolbar-group--end {
+  margin-left: auto;
+}
+
+.presentation-hero:not(.is-collapsed) .presentation-filters,
+.presentation-hero:not(.is-collapsed) .ticket-filters-control,
+body.present-mode .presentation-hero:not(.is-collapsed) .presentation-filters {
+  overflow: visible;
 }
 
 .performance-filters.ticket-filters--modern .performance-period-filters {
