@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=275">
+    <link rel="stylesheet" href="./styles.css?v=276">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=309" defer></script>
+    <script src="./app.js?v=310" defer></script>
     <script src="./assets.js?v=50" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
@@ -323,10 +323,8 @@
             <div class="filter-sidebar-body performance-controls">
               <div class="performance-filters ticket-filters ticket-filters--modern" aria-label="Performance filter toolbar">
                 <div class="ticket-filter-primary">
-                  <div class="filter-toolbar-group filter-toolbar-group--primary">
-                    <button class="filter-reset-link" id="clearPerformanceFilters" type="button">Reset</button>
-                  </div>
                   <div class="filter-toolbar-group filter-toolbar-group--end">
+                    <button class="filter-reset-link" id="clearPerformanceFilters" type="button">Reset</button>
                     <div class="ticket-filters-control ticket-filters-control--end">
                       <button class="filters-trigger-btn" id="togglePerformanceAdvancedFilters" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="performanceAdvancedFilters">
                         <span class="filters-trigger-label">Filters</span>

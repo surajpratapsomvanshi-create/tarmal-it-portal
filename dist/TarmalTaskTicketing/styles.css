@@ -506,10 +506,6 @@ body.performance-filters-collapsed .performance-header .filter-sidebar-expand-bt
 
 .performance-layout > .filter-sidebar.filter-sidebar--toolbar .performance-filters {
   margin-bottom: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
 }
 
 .performance-content {
@@ -14074,6 +14070,7 @@ body.present-mode .presentation-hero:not(.is-collapsed) {
 
 .performance-filters.ticket-filters--modern {
   margin-top: 0;
+  overflow: visible !important;
 }
 
 .performance-layout > .filter-sidebar.filter-sidebar--toolbar {
@@ -14081,6 +14078,12 @@ body.present-mode .presentation-hero:not(.is-collapsed) {
   border: 0;
   background: transparent;
   box-shadow: none;
+  overflow: visible;
+}
+
+.performance-layout > .filter-sidebar.filter-sidebar--toolbar .filter-sidebar-body,
+.tab-panel[data-panel="performance"].active {
+  overflow: visible;
 }
 
 .ticket-filters--modern .filter-toolbar-group--end {
