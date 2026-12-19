@@ -13,7 +13,7 @@
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=306" defer></script>
+    <script src="./app.js?v=307" defer></script>
     <script src="./assets.js?v=50" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
@@ -565,6 +565,14 @@
                               <div class="multi-select-panel" id="ticketTypeFilterPanel" hidden></div>
                             </div>
                           </div>
+                          <div class="filters-mega-item filter-field" data-filter-pill="company">
+                            <span class="filters-mega-title">Company</span>
+                            <p class="filters-mega-hint">TWP, FIL, FAL, BDL, or TMM</p>
+                            <div class="multi-select" data-default-label="All">
+                              <button class="multi-select-trigger" id="ticketCompanyFilterTrigger" type="button" aria-expanded="false">All</button>
+                              <div class="multi-select-panel" id="ticketCompanyFilterPanel" hidden></div>
+                            </div>
+                          </div>
                           <div class="filters-mega-item filter-field" data-filter-pill="priority">
                             <span class="filters-mega-title">Priority</span>
                             <p class="filters-mega-hint">Urgency of the work</p>
@@ -624,7 +632,6 @@
                   <th class="ticket-col-compact ticket-col-date">End</th>
                   <th class="ticket-col-compact ticket-col-date ticket-col-completed-at" id="ticketCompletedAtHeader" hidden>Completed</th>
                   <th class="ticket-col-compact ticket-col-type">Type</th>
-                  <th class="ticket-col-compact ticket-col-company">Company</th>
                   <th class="remarks-col">Remarks</th>
                   <th class="actions-col" id="ticketActionsHeader" hidden>Actions</th>
                 </tr>
@@ -724,6 +731,14 @@
                               <div class="multi-select-panel" id="projectTypeFilterPanel" hidden></div>
                             </div>
                           </div>
+                          <div class="filters-mega-item filter-field" data-filter-pill="company">
+                            <span class="filters-mega-title">Company</span>
+                            <p class="filters-mega-hint">TWP, FIL, FAL, BDL, or TMM</p>
+                            <div class="multi-select" data-default-label="All">
+                              <button class="multi-select-trigger" id="projectCompanyFilterTrigger" type="button" aria-expanded="false">All</button>
+                              <div class="multi-select-panel" id="projectCompanyFilterPanel" hidden></div>
+                            </div>
+                          </div>
                           <div class="filters-mega-item filter-field" data-filter-pill="priority">
                             <span class="filters-mega-title">Priority</span>
                             <p class="filters-mega-hint">Urgency of the work</p>
@@ -755,7 +770,6 @@
                   <th class="ticket-col-compact ticket-col-date">Milestone</th>
                   <th class="ticket-col-compact ticket-col-date">End</th>
                   <th class="ticket-col-compact ticket-col-type">Type</th>
-                  <th class="ticket-col-compact ticket-col-company">Company</th>
                   <th class="remarks-col">Remarks</th>
                   <th class="actions-col" id="projectActionsHeader" hidden>Actions</th>
                 </tr>

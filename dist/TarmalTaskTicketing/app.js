@@ -125,6 +125,8 @@ const ticketOwnerFilterPanel = document.querySelector("#ticketOwnerFilterPanel")
 const ticketOwnerFilterTrigger = document.querySelector("#ticketOwnerFilterTrigger");
 const ticketTypeFilterPanel = document.querySelector("#ticketTypeFilterPanel");
 const ticketTypeFilterTrigger = document.querySelector("#ticketTypeFilterTrigger");
+const ticketCompanyFilterPanel = document.querySelector("#ticketCompanyFilterPanel");
+const ticketCompanyFilterTrigger = document.querySelector("#ticketCompanyFilterTrigger");
 const ticketPriorityFilterPanel = document.querySelector("#ticketPriorityFilterPanel");
 const ticketPriorityFilterTrigger = document.querySelector("#ticketPriorityFilterTrigger");
 const ticketBhanuFilterPanel = document.querySelector("#ticketBhanuFilterPanel");
@@ -144,6 +146,8 @@ const projectRaisedByFilterPanel = document.querySelector("#projectRaisedByFilte
 const projectRaisedByFilterTrigger = document.querySelector("#projectRaisedByFilterTrigger");
 const projectTypeFilterPanel = document.querySelector("#projectTypeFilterPanel");
 const projectTypeFilterTrigger = document.querySelector("#projectTypeFilterTrigger");
+const projectCompanyFilterPanel = document.querySelector("#projectCompanyFilterPanel");
+const projectCompanyFilterTrigger = document.querySelector("#projectCompanyFilterTrigger");
 const projectPriorityFilterPanel = document.querySelector("#projectPriorityFilterPanel");
 const projectPriorityFilterTrigger = document.querySelector("#projectPriorityFilterTrigger");
 const projectSortFilter = document.querySelector("#projectSortFilter");
@@ -339,6 +343,7 @@ const ticketMultiFilters = [
   { panel: ticketStatusFilterPanel, trigger: ticketStatusFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Status },
   { panel: ticketOwnerFilterPanel, trigger: ticketOwnerFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Owner },
   { panel: ticketTypeFilterPanel, trigger: ticketTypeFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Type, extraOptions: ["Project"] },
+  { panel: ticketCompanyFilterPanel, trigger: ticketCompanyFilterTrigger, defaultLabel: "All", getValues: (ticket) => getTicketCompany(ticket), staticOptions: ["TWP", "FIL", "FAL", "BDL", "TMM"] },
   { panel: ticketPriorityFilterPanel, trigger: ticketPriorityFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Priority, labelFormatter: formatPriorityLabel },
   { panel: ticketBhanuFilterPanel, trigger: ticketBhanuFilterTrigger, defaultLabel: "All", getValues: (ticket) => getTicketOriginalOwnerValue(ticket), staticOptions: ["Bhanu"] },
   { panel: ticketRaisedByFilterPanel, trigger: ticketRaisedByFilterTrigger, defaultLabel: "All", getValues: getTicketRaisedByValue, caseInsensitive: true }
@@ -349,6 +354,7 @@ const projectMultiFilters = [
   { panel: projectOwnerFilterPanel, trigger: projectOwnerFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Owner },
   { panel: projectRaisedByFilterPanel, trigger: projectRaisedByFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket["Raised By"] },
   { panel: projectTypeFilterPanel, trigger: projectTypeFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Type, staticOptions: ["SAP", "Infra", "MOM"] },
+  { panel: projectCompanyFilterPanel, trigger: projectCompanyFilterTrigger, defaultLabel: "All", getValues: (ticket) => getTicketCompany(ticket), staticOptions: ["TWP", "FIL", "FAL", "BDL", "TMM"] },
   { panel: projectPriorityFilterPanel, trigger: projectPriorityFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Priority, labelFormatter: formatPriorityLabel }
 ];
 
@@ -855,7 +861,8 @@ function slimTicketForDraftStorage(ticket) {
     pendingFields: Array.isArray(ticket.pendingFields) ? ticket.pendingFields.slice(0, 24) : [],
     createdOn: ticket.createdOn || "",
     lastUpdated: ticket.lastUpdated || "",
-    closedOn: ticket.closedOn || ""
+    closedOn: ticket.closedOn || "",
+    closedOnRaw: ticket.closedOnRaw || ticket.closedOn || ""
   };
   const screenshots = slimScreenshotUrlsForDraft(ticket.ScreenshotUrls);
   if (screenshots.length) slim.ScreenshotUrls = screenshots;
@@ -1036,8 +1043,9 @@ function getTicketCompany(ticket) {
   return normalizeTicketCompanyCode(ticket?.Company) || inferTicketCompany(ticket);
 }
 
-function companyChipHtml(ticket) {
-  return `<span class="company-chip" title="Company">${escapeHtml(getTicketCompany(ticket))}</span>`;
+function ticketMatchesSelectedCompanies(ticket, companyValues) {
+  if (!companyValues?.length) return true;
+  return companyValues.includes(getTicketCompany(ticket));
 }
 
 function ticketCompanyDraftFromForm(formElement, notesEditor) {
@@ -2046,6 +2054,7 @@ function getFilterUiSignature() {
     ticketStatusFilterPanel ? getMultiFilterValues(ticketStatusFilterPanel).join(",") : "",
     ticketOwnerFilterPanel ? getMultiFilterValues(ticketOwnerFilterPanel).join(",") : "",
     ticketTypeFilterPanel ? getMultiFilterValues(ticketTypeFilterPanel).join(",") : "",
+    ticketCompanyFilterPanel ? getMultiFilterValues(ticketCompanyFilterPanel).join(",") : "",
     ticketPriorityFilterPanel ? getMultiFilterValues(ticketPriorityFilterPanel).join(",") : "",
     ticketBhanuFilterPanel ? getMultiFilterValues(ticketBhanuFilterPanel).join(",") : "",
     ticketRaisedByFilterPanel ? getMultiFilterValues(ticketRaisedByFilterPanel).join(",") : "",
@@ -2056,6 +2065,7 @@ function getFilterUiSignature() {
     projectOwnerFilterPanel ? getMultiFilterValues(projectOwnerFilterPanel).join(",") : "",
     projectRaisedByFilterPanel ? getMultiFilterValues(projectRaisedByFilterPanel).join(",") : "",
     projectTypeFilterPanel ? getMultiFilterValues(projectTypeFilterPanel).join(",") : "",
+    projectCompanyFilterPanel ? getMultiFilterValues(projectCompanyFilterPanel).join(",") : "",
     projectPriorityFilterPanel ? getMultiFilterValues(projectPriorityFilterPanel).join(",") : ""
   ].join("|");
 }
@@ -3638,8 +3648,9 @@ function normalizeTicket(ticket) {
     pendingFields: normalizePendingFieldsList(ticket.pendingFields),
     createdOn: ticket.createdOn || "",
     lastUpdated: ticket.lastUpdated || "",
+    closedOnRaw: cleanText(ticket.closedOnRaw || ticket.closedOn || ticket["Closed On"] || ""),
     closedOn: (() => {
-      const raw = ticket.closedOn || ticket["Closed On"] || "";
+      const raw = ticket.closedOnRaw || ticket.closedOn || ticket["Closed On"] || "";
       const status = cleanText(ticket.Status);
       const endDate = canonicalizeTicketDate(ticket["End date"]);
       // Soft repair on load: Completed + End Date ⇒ closedOn date follows End Date (time kept).
@@ -5931,6 +5942,9 @@ function applyTicketFilters(tickets) {
   const statusValues = getMultiFilterValues(ticketStatusFilterPanel);
   const ownerValues = getMultiFilterValues(ticketOwnerFilterPanel);
   const typeValues = getMultiFilterValues(ticketTypeFilterPanel);
+  const companyValues = ticketCompanyFilterPanel
+    ? getMultiFilterValues(ticketCompanyFilterPanel)
+    : [];
   const priorityValues = getMultiFilterValues(ticketPriorityFilterPanel);
   const bhanuValues = getMultiFilterValues(ticketBhanuFilterPanel);
   const raisedByValues = ticketRaisedByFilterPanel
@@ -5947,6 +5961,7 @@ function applyTicketFilters(tickets) {
     if (!ticketMatchesSelectedStatuses(ticket, statusValues)) return false;
     if (ownerValues.length && !ownerValues.includes(ticket.Owner)) return false;
     if (!ticketMatchesSelectedTypes(ticket, typeValues)) return false;
+    if (!ticketMatchesSelectedCompanies(ticket, companyValues)) return false;
     if (priorityValues.length && !priorityValues.includes(ticket.Priority)) return false;
     if (bhanuValues.length && !bhanuValues.includes(getTicketOriginalOwnerValue(ticket))) return false;
     if (raisedByValues.length && !raisedByValues.includes(getTicketRaisedByValue(ticket).toLowerCase())) return false;
@@ -5975,6 +5990,9 @@ function applyProjectFilters(tickets) {
   const ownerValues = getMultiFilterValues(projectOwnerFilterPanel);
   const raisedByValues = getMultiFilterValues(projectRaisedByFilterPanel);
   const typeValues = getMultiFilterValues(projectTypeFilterPanel);
+  const companyValues = projectCompanyFilterPanel
+    ? getMultiFilterValues(projectCompanyFilterPanel)
+    : [];
   const priorityValues = getMultiFilterValues(projectPriorityFilterPanel);
 
   const filtered = tickets.filter((ticket) => {
@@ -5985,6 +6003,7 @@ function applyProjectFilters(tickets) {
       const selectedTypes = typeValues.map((value) => String(value).trim().toLowerCase());
       if (!selectedTypes.includes(String(ticket.Type || "").trim().toLowerCase())) return false;
     }
+    if (!ticketMatchesSelectedCompanies(ticket, companyValues)) return false;
     if (priorityValues.length && !priorityValues.includes(ticket.Priority)) return false;
     if (!search) return true;
     return ticketSearchHaystack(ticket).includes(search);
@@ -6083,6 +6102,7 @@ function captureTicketFilterSnapshot() {
     status: getMultiFilterValues(ticketStatusFilterPanel),
     owner: getMultiFilterValues(ticketOwnerFilterPanel),
     type: getMultiFilterValues(ticketTypeFilterPanel),
+    company: getMultiFilterValues(ticketCompanyFilterPanel),
     priority: getMultiFilterValues(ticketPriorityFilterPanel),
     originalOwner: getMultiFilterValues(ticketBhanuFilterPanel),
     raisedBy: getMultiFilterValues(ticketRaisedByFilterPanel)
@@ -6098,6 +6118,7 @@ function applyTicketFilterSnapshot(snapshot = {}) {
     [ticketStatusFilterPanel, snapshot.status || []],
     [ticketOwnerFilterPanel, snapshot.owner || []],
     [ticketTypeFilterPanel, snapshot.type || []],
+    [ticketCompanyFilterPanel, snapshot.company || []],
     [ticketPriorityFilterPanel, snapshot.priority || []],
     [ticketBhanuFilterPanel, snapshot.originalOwner || []],
     [ticketRaisedByFilterPanel, snapshot.raisedBy || []]
@@ -6111,7 +6132,8 @@ function applyTicketFilterSnapshot(snapshot = {}) {
   syncTicketFilterPillStates();
 
   const hasAdvanced = (snapshot.originalOwner || []).length > 0
-    || (snapshot.raisedBy || []).length > 0;
+    || (snapshot.raisedBy || []).length > 0
+    || (snapshot.company || []).length > 0;
   if (hasAdvanced) setTicketAdvancedFiltersOpen(true);
 }
 
@@ -6594,7 +6616,6 @@ function renderKanbanCard(ticket) {
     <article class="kanban-card ${statusClass(ticket.Status)}">
       <div class="kanban-card-head">
         <span class="priority-pill priority-${priorityClass}">${escapeHtml(formatPriorityLabel(ticket.Priority))}</span>
-        ${companyChipHtml(ticket)}
         ${ticket.Type ? `<span class="kanban-card-type">${escapeHtml(ticket.Type)}</span>` : ""}
         ${isRecurringTemplateTicket(ticket) ? `<span class="recurring-badge" title="${escapeHtml(formatRecurrenceLabel(ticket.Recurrence))}">Recurring</span>` : ""}
       </div>
@@ -8086,7 +8107,6 @@ function renderPerformanceRecent(tickets, selectedOwner = "") {
           <span class="status-pill ${statusClass(ticket.Status)}">${escapeHtml(ticket.Status || "Blank")}</span>
         </div>
         <div class="dashboard-recent-meta">
-          ${companyChipHtml(ticket)}
           <span class="owner-chip">
             <span class="owner-avatar">${escapeHtml(ownerInitials(ticket.Owner))}</span>
             ${escapeHtml(ticket.Owner || "No owner")}
@@ -8242,7 +8262,6 @@ function renderDashboardRecent(tickets) {
           <span class="status-pill ${statusClass(ticket.Status)}">${escapeHtml(ticket.Status || "Blank")}</span>
         </div>
         <div class="dashboard-recent-meta">
-          ${companyChipHtml(ticket)}
           <span>${escapeHtml(metaParts.join(" • "))}</span>
         </div>
         ${renderScreenshotPreviewButton(ticket)}
@@ -8269,7 +8288,6 @@ function renderLatestTickets(tickets) {
       <div class="latest-item ${statusClass(ticket.Status)}${showsMilestoneTodayHighlight(ticket) ? " milestone-today-item" : ""}">
         <strong>${escapeHtml(ticket.Task)}</strong>
         <div class="latest-meta">
-          ${companyChipHtml(ticket)}
           <span>${escapeHtml(ticket.Status || "Blank")}</span>
           <span>${escapeHtml(ticket.Owner || "No owner")}</span>
           <span>${escapeHtml(formatTodayActivityLabel(ticket))}</span>
@@ -11643,7 +11661,6 @@ function renderPresentationCard(ticket, index) {
       <h3 class="presentation-card-title">${escapeHtml(ticket.Task || "Untitled project")}</h3>
       <div class="presentation-card-meta">
         <span class="presentation-id-chip">${idLabel}</span>
-        ${companyChipHtml(ticket)}
         ${ticket.Type ? `<span class="presentation-type">${escapeHtml(ticket.Type)}</span>` : ""}
         <span class="priority-pill priority-${priorityClass}">${escapeHtml(formatPriorityLabel(ticket.Priority))}</span>
         <span class="status-pill ${statusClass(ticket.Status)}">${escapeHtml(ticket.Status || "Blank")}</span>
@@ -11665,18 +11682,23 @@ function renderPresentationCard(ticket, index) {
 }
 
 function presentationCompletionTimestamp(ticket) {
-  const endKey = toInputDateValue(ticket?.["End date"]);
-  const closed = cleanText(ticket?.closedOn || ticket?.["Closed On"] || "");
+  const closed = cleanText(
+    ticket?.closedOnRaw || ticket?.closedOn || ticket?.["Closed On"] || ""
+  );
   const closedDate = parseTicketDate(closed);
+  const endKey = toInputDateValue(ticket?.["End date"]);
+  let endTime = 0;
   if (endKey) {
     const end = parseTicketDate(endKey);
-    if (!end) return 0;
-    if (closedDate && completionTimestampHasTime(closed)) {
-      end.setHours(closedDate.getHours(), closedDate.getMinutes(), closedDate.getSeconds(), 0);
+    if (end) {
+      if (closedDate && completionTimestampHasTime(closed)) {
+        end.setHours(closedDate.getHours(), closedDate.getMinutes(), closedDate.getSeconds(), 0);
+      }
+      endTime = end.getTime();
     }
-    return end.getTime();
   }
-  return closedDate ? closedDate.getTime() : 0;
+  const closedTime = closedDate ? closedDate.getTime() : 0;
+  return Math.max(closedTime, endTime);
 }
 
 function comparePresentationCompletedTickets(a, b) {
@@ -11708,7 +11730,7 @@ function computePresentationBoardSignature(shown) {
   ].join("|");
   for (let i = 0; i < shown.length; i += 1) {
     const ticket = shown[i];
-    body += `|${ticket.sheetRow || ""}:${ticket.Status || ""}:${ticket.Priority || ""}:${ticket.Owner || ""}:${ticket.Task || ""}:${ticket.Milestone || ""}:${ticket.Type || ""}:${getTicketCompany(ticket)}:${ticket["End date"] || ""}:${ticket.closedOn || ""}:${String(ticket.Notes || ticket.Remarks || "").length}:${String(ticket.NotesHtml || "").length}`;
+    body += `|${ticket.sheetRow || ""}:${ticket.Status || ""}:${ticket.Priority || ""}:${ticket.Owner || ""}:${ticket.Task || ""}:${ticket.Milestone || ""}:${ticket.Type || ""}:${getTicketCompany(ticket)}:${ticket["End date"] || ""}:${ticket.closedOnRaw || ""}:${ticket.closedOn || ""}:${String(ticket.Notes || ticket.Remarks || "").length}:${String(ticket.NotesHtml || "").length}`;
   }
   return body;
 }
@@ -12792,7 +12814,7 @@ function renderTicketTable(tickets, options = {}) {
     ticketCompletedAtHeader.hidden = !showCompletedAt;
   }
 
-  const columnCount = (showActions ? 12 : 11) + (showCompletedAt ? 1 : 0);
+  const columnCount = (showActions ? 11 : 10) + (showCompletedAt ? 1 : 0);
   const pageLimit = Number(options.pageLimit) > 0 ? Number(options.pageLimit) : 0;
   const loadMoreKind = options.loadMoreKind || "";
 
@@ -12939,7 +12961,6 @@ function renderTicketTable(tickets, options = {}) {
         <td class="ticket-col-compact ticket-col-date">${escapeHtml(formatDate(ticket["End date"]))}</td>
         ${showCompletedAt ? `<td class="ticket-col-compact ticket-col-date ticket-col-completed-at"><span class="ticket-completed-label">${escapeHtml(formatCompletionStamp(deriveEffectiveCompletionStamp(ticket)))}</span></td>` : ""}
         <td class="ticket-col-compact ticket-col-type"><span class="ticket-type-label">${escapeHtml(ticket.Type)}</span></td>
-        <td class="ticket-col-compact ticket-col-company">${companyChipHtml(ticket)}</td>
         <td class="remarks-col">${renderTicketRemarksCell(ticket)}</td>
         ${canEdit ? `
         <td class="actions-col">
