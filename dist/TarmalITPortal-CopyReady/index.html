@@ -9,12 +9,12 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=272">
+    <link rel="stylesheet" href="./styles.css?v=273">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=303" defer></script>
-    <script src="./assets.js?v=49" defer></script>
+    <script src="./app.js?v=306" defer></script>
+    <script src="./assets.js?v=50" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
   </head>
@@ -624,6 +624,7 @@
                   <th class="ticket-col-compact ticket-col-date">End</th>
                   <th class="ticket-col-compact ticket-col-date ticket-col-completed-at" id="ticketCompletedAtHeader" hidden>Completed</th>
                   <th class="ticket-col-compact ticket-col-type">Type</th>
+                  <th class="ticket-col-compact ticket-col-company">Company</th>
                   <th class="remarks-col">Remarks</th>
                   <th class="actions-col" id="ticketActionsHeader" hidden>Actions</th>
                 </tr>
@@ -754,6 +755,7 @@
                   <th class="ticket-col-compact ticket-col-date">Milestone</th>
                   <th class="ticket-col-compact ticket-col-date">End</th>
                   <th class="ticket-col-compact ticket-col-type">Type</th>
+                  <th class="ticket-col-compact ticket-col-company">Company</th>
                   <th class="remarks-col">Remarks</th>
                   <th class="actions-col" id="projectActionsHeader" hidden>Actions</th>
                 </tr>
@@ -1629,6 +1631,16 @@
                   <option>MOM</option>
                 </select>
               </label>
+              <label class="field">
+                <span>Company</span>
+                <select name="Company" required title="Subsidiary company">
+                  <option value="TWP" selected>TWP</option>
+                  <option value="FIL">FIL</option>
+                  <option value="FAL">FAL</option>
+                  <option value="BDL">BDL</option>
+                  <option value="TMM">TMM</option>
+                </select>
+              </label>
               <div class="field">
                 <span>Milestone</span>
                 <span class="date-field-with-today">
@@ -1828,6 +1840,16 @@
                   <option>SAP</option>
                   <option>Infra</option>
                   <option>MOM</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Company</span>
+                <select name="Company" required title="Subsidiary company">
+                  <option value="TWP" selected>TWP</option>
+                  <option value="FIL">FIL</option>
+                  <option value="FAL">FAL</option>
+                  <option value="BDL">BDL</option>
+                  <option value="TMM">TMM</option>
                 </select>
               </label>
               <div class="field">

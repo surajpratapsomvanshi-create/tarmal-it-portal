@@ -142,8 +142,12 @@ const COLUMN_ALIASES = {
   recurrence: ["recurrence", "recurring", "repeat"],
   recurrenceNext: ["recurrence next", "recurrencenext", "next recurrence", "recurrence due"],
   recurrenceParentId: ["recurrence parent id", "recurrenceparentid", "recurrence template id", "recurring parent id"],
-  outsideHours: ["outside hours", "outside office hours", "outsidehours", "after hours"]
+  outsideHours: ["outside hours", "outside office hours", "outsidehours", "after hours"],
+  company: ["company"]
 };
+
+const COMPANY_HEADER_ = "Company";
+const TICKET_COMPANIES_ = ["TWP", "FIL", "FAL", "BDL", "TMM"];
 
 const SOFT_DELETED_STATUS_ = "Deleted";
 const TICKET_ID_HEADER_ = "Ticket ID";
@@ -1332,8 +1336,14 @@ function getTicketFieldValues_(data) {
       || data.recurrenceParentId
       || ""
     ).trim(),
-    outsideHours: normalizeOutsideHoursFlag_(data["Outside Hours"] || data.outsideHours || "")
+    outsideHours: normalizeOutsideHoursFlag_(data["Outside Hours"] || data.outsideHours || ""),
+    company: normalizeCompany_(data.Company || data.company || "")
   };
+}
+
+function normalizeCompany_(value) {
+  const code = String(value || "").trim().toUpperCase();
+  return TICKET_COMPANIES_.indexOf(code) >= 0 ? code : "";
 }
 
 function normalizeOutsideHoursFlag_(value) {
@@ -1405,7 +1415,8 @@ function applyTicketFieldsToRow_(row, columnMap, fields) {
     recurrence: fields.recurrence || "",
     recurrenceNext: fields.recurrenceNext || "",
     recurrenceParentId: fields.recurrenceParentId || "",
-    outsideHours: fields.outsideHours || ""
+    outsideHours: fields.outsideHours || "",
+    company: fields.company || ""
   };
 
   let requiredLength = row.length;
@@ -1582,6 +1593,11 @@ function ensureTasksColumns_(sheet) {
   const mapAfterRecurrenceParent = buildColumnMap_(headers);
   if (mapAfterRecurrenceParent.outsideHours < 0) {
     headers.push(OUTSIDE_HOURS_HEADER_);
+    changed = true;
+  }
+  const mapAfterOutsideHours = buildColumnMap_(headers);
+  if (mapAfterOutsideHours.company < 0) {
+    headers.push(COMPANY_HEADER_);
     changed = true;
   }
 
@@ -1891,6 +1907,7 @@ function scopeTicketUpdateToChangedFields_(data, oldTicket, existingRow, notesIn
   keepSheetValue("Milestone", oldTicket.Milestone || "");
   keepSheetValue("Bhanu List", oldTicket["Bhanu List"] || "");
   keepSheetValue("Outside Hours", oldTicket["Outside Hours"] || "");
+  keepSheetValue("Company", oldTicket.Company || "");
   keepSheetValue("parentSheetRow", oldTicket.parentSheetRow || "");
   keepSheetValue("Recurrence", oldTicket.Recurrence || "");
   keepSheetValue("RecurrenceNext", oldTicket.RecurrenceNext || "");
@@ -1921,7 +1938,8 @@ function writeTicketToSheetRow_(sheet, sheetRow, data) {
     resolveColumnIndex_(columnMap, "recurrence") + 1,
     resolveColumnIndex_(columnMap, "recurrenceNext") + 1,
     resolveColumnIndex_(columnMap, "recurrenceParentId") + 1,
-    resolveColumnIndex_(columnMap, "outsideHours") + 1
+    resolveColumnIndex_(columnMap, "outsideHours") + 1,
+    resolveColumnIndex_(columnMap, "company") + 1
   );
   const existingRow = sheet.getRange(sheetRow, 1, 1, lastColumn).getValues()[0].slice();
   const oldTicket = rowToTicket_(existingRow, columnMap, sheetRow);
@@ -2644,6 +2662,7 @@ function writeAssets_(assets) {
   if (output.length) {
     sheet.getRange(1, 1, output.length, ASSET_HEADERS.length).setValues(output);
   }
+  SpreadsheetApp.flush();
 }
 
 function assetJsonCell_(value) {
@@ -3065,6 +3084,7 @@ function rowToTicket_(row, columnMap, sheetRow) {
     RecurrenceNext: recurrenceNext,
     RecurrenceParentId: recurrenceParentId,
     "Outside Hours": normalizeOutsideHoursFlag_(readCell_(row, columnMap.outsideHours, -1) || ""),
+    Company: normalizeCompany_(readCell_(row, columnMap.company, -1) || ""),
     sheetRow: sheetRow
   };
 }
@@ -5802,7 +5822,8 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     ticketId: createTicketId_(),
     recurrence: recurrence,
     recurrenceNext: recurrenceNext ? toSheetDate_(recurrenceNext) : "",
-    recurrenceParentId: parentId
+    recurrenceParentId: parentId,
+    company: normalizeCompany_(template.Company || template.company || "")
   };
 
   const lastCol = Math.max(

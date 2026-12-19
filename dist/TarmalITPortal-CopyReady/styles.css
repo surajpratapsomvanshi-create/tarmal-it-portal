@@ -12690,6 +12690,22 @@ body.presentation-card-dragging .presentation-kanban-column-body {
   flex-shrink: 0;
 }
 
+.company-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.1rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+}
+
 .presentation-type {
   font-size: 0.58rem;
   font-weight: 650;

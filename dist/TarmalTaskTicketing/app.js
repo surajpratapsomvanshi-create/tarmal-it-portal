@@ -836,6 +836,7 @@ function slimTicketForDraftStorage(ticket) {
     "Raised By": cleanText(ticket["Raised By"]),
     Status: cleanText(ticket.Status),
     Type: cleanText(ticket.Type),
+    Company: normalizeTicketCompanyCode(ticket.Company),
     "Start date": ticket["Start date"] || "",
     "End date": ticket["End date"] || "",
     Milestone: ticket.Milestone || "",
@@ -977,6 +978,107 @@ function initTicketsCrossTabSync() {
 
 function cleanText(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+const TICKET_COMPANIES = ["TWP", "FIL", "FAL", "BDL", "TMM"];
+const DEFAULT_TICKET_COMPANY = "TWP";
+let ticketCreateCompanyTouched = false;
+let ticketEditCompanyTouched = false;
+
+function normalizeTicketCompanyCode(value) {
+  const code = cleanText(value).toUpperCase();
+  return TICKET_COMPANIES.includes(code) ? code : "";
+}
+
+function ticketTextHasWord(text, word) {
+  const escaped = String(word || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!escaped) return false;
+  return new RegExp(`(^|[^A-Za-z0-9])${escaped}([^A-Za-z0-9]|$)`, "i").test(String(text || ""));
+}
+
+function ticketCompanyWholeText(ticket) {
+  return [
+    ticket?.Task,
+    ticket?.Notes,
+    ticket?.Remarks,
+    ticket?.NotesRaw,
+    ticket?.["Raised By"],
+    ticket?.Type,
+    ticket?.Owner
+  ].map((part) => String(part || "")).join(" ");
+}
+
+function firstTicketCompanyCode(text) {
+  const source = String(text || "");
+  let best = "";
+  let bestIndex = Infinity;
+  TICKET_COMPANIES.forEach((code) => {
+    // Match FIL, BDL, and names such as TMMDB. Do not match FIL inside File.
+    const match = source.match(new RegExp(`(^|[^A-Za-z0-9])(${code})(?:DB)?([^A-Za-z0-9]|$)`, "i"));
+    if (!match) return;
+    const index = match.index + match[1].length;
+    if (index < bestIndex) {
+      bestIndex = index;
+      best = code;
+    }
+  });
+  return best;
+}
+
+/** Existing tickets use company words in the task, then notes. Tarmal anywhere means TWP. */
+function inferTicketCompany(ticket) {
+  const whole = ticketCompanyWholeText(ticket);
+  if (/tarmal/i.test(whole)) return DEFAULT_TICKET_COMPANY;
+  return firstTicketCompanyCode(ticket?.Task) || firstTicketCompanyCode(whole) || DEFAULT_TICKET_COMPANY;
+}
+
+function getTicketCompany(ticket) {
+  return normalizeTicketCompanyCode(ticket?.Company) || inferTicketCompany(ticket);
+}
+
+function companyChipHtml(ticket) {
+  return `<span class="company-chip" title="Company">${escapeHtml(getTicketCompany(ticket))}</span>`;
+}
+
+function ticketCompanyDraftFromForm(formElement, notesEditor) {
+  const notes = notesEditor && typeof htmlFragmentToNotesText === "function"
+    ? htmlFragmentToNotesText(notesEditor)
+    : (formElement?.elements?.Notes?.value || "");
+  return {
+    Task: formElement?.elements?.Task?.value || "",
+    Notes: notes,
+    Remarks: notes,
+    "Raised By": formElement?.elements?.["Raised By"]?.value || "",
+    Type: formElement?.elements?.Type?.value || "",
+    Owner: formElement?.elements?.Owner?.value || ""
+  };
+}
+
+function syncTicketCompanyFromForm(formKind) {
+  const isEdit = formKind === "edit";
+  if (isEdit ? ticketEditCompanyTouched : ticketCreateCompanyTouched) return;
+  const formElement = isEdit ? ticketEditForm : form;
+  const notesEditor = isEdit ? ticketEditNotesEditor : ticketNotesEditor;
+  const select = formElement?.elements?.Company;
+  if (!select) return;
+  select.value = inferTicketCompany(ticketCompanyDraftFromForm(formElement, notesEditor));
+}
+
+function markTicketCompanyManual(formKind) {
+  if (formKind === "edit") {
+    ticketEditCompanyTouched = true;
+    markTicketEditFieldDirty("Company");
+    return;
+  }
+  ticketCreateCompanyTouched = true;
+}
+
+function setTicketCompanyField(formElement, ticket, { manual = false } = {}) {
+  const select = formElement?.elements?.Company;
+  if (!select) return;
+  select.value = getTicketCompany(ticket || {});
+  if (formElement === ticketEditForm) ticketEditCompanyTouched = manual;
+  else ticketCreateCompanyTouched = manual;
 }
 
 function cleanNotesText(value) {
@@ -2159,7 +2261,8 @@ const PENDING_SYNC_FIELD_KEYS = [
   "parentSheetRow",
   "Recurrence",
   "RecurrenceNext",
-  "RecurrenceParentId"
+  "RecurrenceParentId",
+  "Company"
 ];
 
 function ticketFieldMatches(field, local, remote) {
@@ -2200,6 +2303,10 @@ function ticketFieldMatches(field, local, remote) {
       return ticketDatesMatch(local.RecurrenceNext, remote.RecurrenceNext);
     case "RecurrenceParentId":
       return cleanText(local.RecurrenceParentId) === cleanText(remote.RecurrenceParentId);
+    case "Company":
+      // Older sheet responses have no Company column yet.
+      if (!Object.prototype.hasOwnProperty.call(remote, "Company")) return true;
+      return normalizeTicketCompanyCode(local.Company) === normalizeTicketCompanyCode(remote.Company);
     default:
       return cleanText(local[field]) === cleanText(remote[field]);
   }
@@ -2356,6 +2463,7 @@ function mergeTicketFromSheet(remoteTicket, index, localBySheetRow = null, local
     pendingSheetSync: preservePendingEdits ? pending : 0,
     pendingFields: preservePendingEdits ? remainingPendingFields : [],
     closedOn: mergedClosedOn(local, remoteTicket, preservePendingEdits, remainingPendingFields),
+    Company: cleanText(remoteTicket.Company) || cleanText(preserveFields.Company) || cleanText(local?.Company) || "",
     notesOmitted: undefined
   });
 }
@@ -3002,6 +3110,7 @@ function buildTicketSheetPayload(ticket, options = {}) {
     "Raised By": ticket["Raised By"],
     Status: ticket.Status,
     Type: ticket.Type,
+    Company: getTicketCompany(ticket),
     "Start date": ticket["Start date"],
     "End date": ticket["End date"],
     Milestone: ticket.Milestone,
@@ -3502,6 +3611,7 @@ function normalizeTicket(ticket) {
     // Legacy Pending Approval heals to Completed (manager approval removed).
     Status: coerceStatusForTicketType(ticket.Status, normalizedType),
     Type: normalizedType,
+    Company: normalizeTicketCompanyCode(ticket.Company || ticket.company),
     "Start date": canonicalizeTicketDate(ticket["Start date"]),
     "End date": canonicalizeTicketDate(ticket["End date"]),
     Milestone: canonicalizeTicketDate(ticket.Milestone),
@@ -5678,7 +5788,8 @@ function ticketSearchHaystack(ticket) {
     ticket["Raised By"],
     ticket.Owner,
     ticket.Type,
-    ticket.Status
+    ticket.Status,
+    getTicketCompany(ticket)
   ].join(" ").toLowerCase();
 }
 
@@ -6483,6 +6594,7 @@ function renderKanbanCard(ticket) {
     <article class="kanban-card ${statusClass(ticket.Status)}">
       <div class="kanban-card-head">
         <span class="priority-pill priority-${priorityClass}">${escapeHtml(formatPriorityLabel(ticket.Priority))}</span>
+        ${companyChipHtml(ticket)}
         ${ticket.Type ? `<span class="kanban-card-type">${escapeHtml(ticket.Type)}</span>` : ""}
         ${isRecurringTemplateTicket(ticket) ? `<span class="recurring-badge" title="${escapeHtml(formatRecurrenceLabel(ticket.Recurrence))}">Recurring</span>` : ""}
       </div>
@@ -7974,6 +8086,7 @@ function renderPerformanceRecent(tickets, selectedOwner = "") {
           <span class="status-pill ${statusClass(ticket.Status)}">${escapeHtml(ticket.Status || "Blank")}</span>
         </div>
         <div class="dashboard-recent-meta">
+          ${companyChipHtml(ticket)}
           <span class="owner-chip">
             <span class="owner-avatar">${escapeHtml(ownerInitials(ticket.Owner))}</span>
             ${escapeHtml(ticket.Owner || "No owner")}
@@ -8129,6 +8242,7 @@ function renderDashboardRecent(tickets) {
           <span class="status-pill ${statusClass(ticket.Status)}">${escapeHtml(ticket.Status || "Blank")}</span>
         </div>
         <div class="dashboard-recent-meta">
+          ${companyChipHtml(ticket)}
           <span>${escapeHtml(metaParts.join(" • "))}</span>
         </div>
         ${renderScreenshotPreviewButton(ticket)}
@@ -8155,6 +8269,7 @@ function renderLatestTickets(tickets) {
       <div class="latest-item ${statusClass(ticket.Status)}${showsMilestoneTodayHighlight(ticket) ? " milestone-today-item" : ""}">
         <strong>${escapeHtml(ticket.Task)}</strong>
         <div class="latest-meta">
+          ${companyChipHtml(ticket)}
           <span>${escapeHtml(ticket.Status || "Blank")}</span>
           <span>${escapeHtml(ticket.Owner || "No owner")}</span>
           <span>${escapeHtml(formatTodayActivityLabel(ticket))}</span>
@@ -8854,6 +8969,7 @@ function openTicketEditor(sheetRow, options = {}) {
     ticketEditSheetRow.value = String(ticket.sheetRow || "");
   }
   ticketEditForm.elements.Task.value = ticket.Task || "";
+  setTicketCompanyField(ticketEditForm, ticket, { manual: Boolean(normalizeTicketCompanyCode(ticket.Company)) });
   ticketEditForm.elements.Priority.value = normalizePriority(ticket.Priority);
   populateTicketEditOwnerSelect(ticket.Owner || "");
   ticketEditForm.elements["Raised By"].value = ticket["Raised By"] || "";
@@ -9033,6 +9149,12 @@ function ticketFromFormData(data, owner = "") {
     "Raised By": String(data.get("Raised By") || "").trim(),
     Status: data.get("Status"),
     Type: data.get("Type"),
+    Company: normalizeTicketCompanyCode(data.get("Company")) || inferTicketCompany({
+      Task: String(data.get("Task") || ""),
+      Notes: String(data.get("Notes") || ""),
+      "Raised By": String(data.get("Raised By") || ""),
+      Type: String(data.get("Type") || "")
+    }),
     "Start date": data.get("Start date"),
     "End date": data.get("End date"),
     Milestone: milestone,
@@ -9612,6 +9734,7 @@ function applyTicketSyncResult(sheetRow, result = {}, expected = {}, options = {
     Owner: expected.Owner ?? ticket.Owner,
     "Raised By": expected["Raised By"] ?? ticket["Raised By"],
     Type: expected.Type ?? ticket.Type,
+    Company: expected.Company ?? ticket.Company,
     "Bhanu List": expected["Bhanu List"] ?? ticket["Bhanu List"],
     "Outside Hours": Object.prototype.hasOwnProperty.call(expected, "Outside Hours")
       ? normalizeOutsideHoursFlag(expected["Outside Hours"])
@@ -11010,6 +11133,7 @@ function populateTicketCreateFormFromSource(source) {
   resetSurajTicketCreateTracking();
 
   form.elements.Task.value = source.Task || "";
+  setTicketCompanyField(form, source, { manual: Boolean(normalizeTicketCompanyCode(source.Company)) });
   setTicketCreateSelectValue("Priority", normalizePriority(source.Priority));
   setTicketCreateSelectValue("Status", duplicateStatusForCreateForm(source));
   if (form.elements["Raised By"]) {
@@ -11519,6 +11643,7 @@ function renderPresentationCard(ticket, index) {
       <h3 class="presentation-card-title">${escapeHtml(ticket.Task || "Untitled project")}</h3>
       <div class="presentation-card-meta">
         <span class="presentation-id-chip">${idLabel}</span>
+        ${companyChipHtml(ticket)}
         ${ticket.Type ? `<span class="presentation-type">${escapeHtml(ticket.Type)}</span>` : ""}
         <span class="priority-pill priority-${priorityClass}">${escapeHtml(formatPriorityLabel(ticket.Priority))}</span>
         <span class="status-pill ${statusClass(ticket.Status)}">${escapeHtml(ticket.Status || "Blank")}</span>
@@ -11539,7 +11664,31 @@ function renderPresentationCard(ticket, index) {
   `;
 }
 
-function sortPresentationColumnTickets(tickets) {
+function presentationCompletionTimestamp(ticket) {
+  const endKey = toInputDateValue(ticket?.["End date"]);
+  const closed = cleanText(ticket?.closedOn || ticket?.["Closed On"] || "");
+  const closedDate = parseTicketDate(closed);
+  if (endKey) {
+    const end = parseTicketDate(endKey);
+    if (!end) return 0;
+    if (closedDate && completionTimestampHasTime(closed)) {
+      end.setHours(closedDate.getHours(), closedDate.getMinutes(), closedDate.getSeconds(), 0);
+    }
+    return end.getTime();
+  }
+  return closedDate ? closedDate.getTime() : 0;
+}
+
+function comparePresentationCompletedTickets(a, b) {
+  const diff = presentationCompletionTimestamp(b) - presentationCompletionTimestamp(a);
+  if (diff) return diff;
+  return (Number(b.sheetRow) || 0) - (Number(a.sheetRow) || 0);
+}
+
+function sortPresentationColumnTickets(tickets, columnId) {
+  if (columnId === "completed") {
+    return [...tickets].sort(comparePresentationCompletedTickets);
+  }
   return [...tickets].sort(comparePresentationTickets);
 }
 
@@ -11559,7 +11708,7 @@ function computePresentationBoardSignature(shown) {
   ].join("|");
   for (let i = 0; i < shown.length; i += 1) {
     const ticket = shown[i];
-    body += `|${ticket.sheetRow || ""}:${ticket.Status || ""}:${ticket.Priority || ""}:${ticket.Owner || ""}:${ticket.Task || ""}:${ticket.Milestone || ""}:${ticket.Type || ""}:${String(ticket.Notes || ticket.Remarks || "").length}:${String(ticket.NotesHtml || "").length}`;
+    body += `|${ticket.sheetRow || ""}:${ticket.Status || ""}:${ticket.Priority || ""}:${ticket.Owner || ""}:${ticket.Task || ""}:${ticket.Milestone || ""}:${ticket.Type || ""}:${getTicketCompany(ticket)}:${ticket["End date"] || ""}:${ticket.closedOn || ""}:${String(ticket.Notes || ticket.Remarks || "").length}:${String(ticket.NotesHtml || "").length}`;
   }
   return body;
 }
@@ -11654,7 +11803,7 @@ function renderPresentationView(tickets = getValidTickets()) {
   presentationDeck.innerHTML = `
     <div class="presentation-kanban-columns" role="list">
       ${visibleColumns.map((column) => {
-        const columnTickets = sortPresentationColumnTickets(grouped[column.id] || []);
+        const columnTickets = sortPresentationColumnTickets(grouped[column.id] || [], column.id);
         const cards = columnTickets.length
           ? columnTickets.map((ticket) => {
               const card = renderPresentationCard(ticket, slideIndex);
@@ -12643,7 +12792,7 @@ function renderTicketTable(tickets, options = {}) {
     ticketCompletedAtHeader.hidden = !showCompletedAt;
   }
 
-  const columnCount = (showActions ? 11 : 10) + (showCompletedAt ? 1 : 0);
+  const columnCount = (showActions ? 12 : 11) + (showCompletedAt ? 1 : 0);
   const pageLimit = Number(options.pageLimit) > 0 ? Number(options.pageLimit) : 0;
   const loadMoreKind = options.loadMoreKind || "";
 
@@ -12790,6 +12939,7 @@ function renderTicketTable(tickets, options = {}) {
         <td class="ticket-col-compact ticket-col-date">${escapeHtml(formatDate(ticket["End date"]))}</td>
         ${showCompletedAt ? `<td class="ticket-col-compact ticket-col-date ticket-col-completed-at"><span class="ticket-completed-label">${escapeHtml(formatCompletionStamp(deriveEffectiveCompletionStamp(ticket)))}</span></td>` : ""}
         <td class="ticket-col-compact ticket-col-type"><span class="ticket-type-label">${escapeHtml(ticket.Type)}</span></td>
+        <td class="ticket-col-compact ticket-col-company">${companyChipHtml(ticket)}</td>
         <td class="remarks-col">${renderTicketRemarksCell(ticket)}</td>
         ${canEdit ? `
         <td class="actions-col">
@@ -14037,6 +14187,7 @@ function downloadCsv(tickets = getFilteredDisplayedTickets(), filenameBase = "ta
     "Raised By",
     "Status",
     "Type",
+    "Company",
     "Start date",
     "End date",
     "Milestone",
@@ -14050,6 +14201,7 @@ function downloadCsv(tickets = getFilteredDisplayedTickets(), filenameBase = "ta
         let value = header === "Remarks" ? ticket.Remarks : ticket[header];
         if (header === "Priority") value = formatPriorityLabel(ticket.Priority);
         if (header === "Original Owner") value = isTicketOriginalOwnerBhanu(ticket) ? "Bhanu" : "";
+        if (header === "Company") value = getTicketCompany(ticket);
         if (header === "Parent Sheet Row") value = ticket.parentSheetRow || "";
         return `"${String(value ?? "").replaceAll('"', '""')}"`;
       })
@@ -14853,6 +15005,28 @@ form?.elements.Milestone?.addEventListener("change", () => {
 form?.elements.Milestone?.addEventListener("input", () => {
   ticketCreateMilestoneTouched = true;
 });
+function bindTicketCompanyAutofill(formElement, formKind, notesEditor) {
+  if (!formElement || formElement.dataset.companyBound === "1") return;
+  formElement.dataset.companyBound = "1";
+  const refresh = () => syncTicketCompanyFromForm(formKind);
+  formElement.elements?.Task?.addEventListener("input", refresh);
+  formElement.elements?.Task?.addEventListener("change", refresh);
+  formElement.elements?.["Raised By"]?.addEventListener("input", refresh);
+  formElement.elements?.Type?.addEventListener("change", refresh);
+  notesEditor?.addEventListener("input", refresh);
+  formElement.elements?.Company?.addEventListener("change", () => markTicketCompanyManual(formKind));
+  formElement.addEventListener("reset", () => {
+    window.setTimeout(() => {
+      if (formKind === "edit") ticketEditCompanyTouched = false;
+      else ticketCreateCompanyTouched = false;
+      syncTicketCompanyFromForm(formKind);
+    }, 0);
+  });
+  syncTicketCompanyFromForm(formKind);
+}
+
+bindTicketCompanyAutofill(form, "create", ticketNotesEditor);
+bindTicketCompanyAutofill(ticketEditForm, "edit", ticketEditNotesEditor);
 form?.elements?.Task?.addEventListener("input", () => maybeAutofillRaisedByFromTask("create"));
 form?.elements?.Task?.addEventListener("change", () => maybeAutofillRaisedByFromTask("create"));
 form?.elements?.["Raised By"]?.addEventListener("input", () => onRaisedByFieldManualInput("create"));

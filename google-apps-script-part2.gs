@@ -2121,7 +2121,8 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     ticketId: createTicketId_(),
     recurrence: recurrence,
     recurrenceNext: recurrenceNext ? toSheetDate_(recurrenceNext) : "",
-    recurrenceParentId: parentId
+    recurrenceParentId: parentId,
+    company: normalizeCompany_(template.Company || template.company || "")
   };
 
   const lastCol = Math.max(

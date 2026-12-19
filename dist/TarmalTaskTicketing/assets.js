@@ -1,7 +1,10 @@
 const Assets = {
   LOCAL_KEY: "tarmal-it-assets",
   DELETED_KEY: "tarmal-deleted-assets",
-  DELETED_MAX_MS: 86400000,
+  // Keep a delete marker after the sheet looks clean so a refresh that started
+  // before the delete cannot write the asset back.
+  DELETED_MAX_MS: 1000 * 60 * 60 * 24 * 7,
+  TOMBSTONE_MIN_KEEP_MS: 1000 * 60 * 60 * 24 * 7,
   PROVIDERS: ["Airtel", "Safaricom"],
   TYPES: ["Laptop", "Server", "Monitor", "License", "Phone", "Desktop", "Other"],
   STATUSES: ["In use", "In store", "Under repair", "Returned", "Retired"],
@@ -90,8 +93,9 @@ const Assets = {
       const id = String(entry.id || "").trim();
       if (!id) return false;
       const age = now - (entry.at || 0);
+      if (age < this.TOMBSTONE_MIN_KEEP_MS) return true;
       if (age > this.DELETED_MAX_MS) return false;
-      // Keep while sheet still returns the row (delete race / failed sync).
+      // After the keep window, hold the marker only while the sheet still returns the row.
       return remoteIds.has(id);
     });
     this.writeDeletedEntries(stillNeeded);
@@ -251,7 +255,6 @@ const Assets = {
         return;
       }
 
-      const localAssets = this.read();
       const callbackName = `handleSheetAssets_${Date.now()}`;
       const script = document.createElement("script");
       const separator = url.includes("?") ? "&" : "?";
@@ -269,11 +272,16 @@ const Assets = {
 
         const remoteAssets = (payload.assets || []).map((asset) => this.normalize(asset));
         this.reconcileDeleted(remoteAssets);
-        const merged = this.merge(localAssets, remoteAssets)
+        // Read again after the sheet response. A delete during this request must win
+        // over the list that was on screen when the refresh started.
+        const localAssets = this.read();
+        const remoteSafe = remoteAssets.filter((asset) => asset.id && !this.isDeleted(asset.id));
+        const merged = this.merge(localAssets, remoteSafe)
           .filter((asset) => asset.id && !this.isDeleted(asset.id));
         this.save(merged);
 
-        if (canManageAssets() && (!remoteAssets.length || merged.length > remoteAssets.length)) {
+        const sheetStillHasDeleted = remoteAssets.some((asset) => asset.id && this.isDeleted(asset.id));
+        if (canManageAssets() && (sheetStillHasDeleted || !remoteAssets.length || merged.length > remoteSafe.length)) {
           await this.syncToSheet(merged);
         }
 
@@ -337,17 +345,32 @@ const Assets = {
     const url = Auth.SHEET_WEB_APP_URL;
     if (!url || !canManageAssets()) return { synced: false };
 
-    await fetch(url, {
+    const payload = (assets || [])
+      .filter((asset) => asset && asset.id && !this.isDeleted(asset.id))
+      .map((asset) => this.forSheetSync(asset));
+    const response = await fetch(url, {
       method: "POST",
-      mode: "no-cors",
+      redirect: "follow",
       headers: {
         "Content-Type": "text/plain;charset=utf-8"
       },
       body: JSON.stringify({
         action: "syncAssets",
-        assets: assets.map((asset) => this.forSheetSync(asset))
+        assets: payload
       })
     });
+    const text = await response.text();
+    const raw = String(text ?? "").replace(/^\uFEFF/, "").trim();
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.ok === false) {
+          throw new Error(parsed.error || "Asset sync failed.");
+        }
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
 
     return { synced: true };
   },
@@ -1441,9 +1464,18 @@ async function deleteAsset(assetId) {
   if (!confirm("Delete this IT asset record?")) return;
   Assets.markDeleted(assetId);
   const remaining = Assets.read().filter((asset) => asset.id !== assetId);
-  await Assets.write(remaining);
+  Assets.save(remaining);
   closeAssetDetail();
   renderAssets();
+  try {
+    await Assets.syncToSheet(remaining);
+    await Assets.loadFromSheet();
+    renderAssets();
+  } catch (error) {
+    console.error(error);
+    alert(error?.message || "The asset was removed on this screen, but Google Sheets did not confirm the delete. Refresh and try again.");
+    renderAssets();
+  }
 }
 
 async function refreshAssetsFromSheet() {
