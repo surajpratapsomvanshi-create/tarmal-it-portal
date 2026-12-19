@@ -5644,6 +5644,7 @@ function closeMultiFilterPanels(exceptPanel = null) {
     panel.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     trigger.closest(".filter-pill, .filters-mega-item")?.classList.remove("is-open");
+    clearFilterPanelFixedPosition(panel);
   });
   if (ticketFormOwnerPanel && ticketFormOwnerPanel !== exceptPanel) {
     ticketFormOwnerPanel.hidden = true;
@@ -5694,16 +5695,19 @@ function populateMultiFilter(panel, trigger, values, defaultLabel, labelFormatte
 
   panel.querySelectorAll("input[type='checkbox']").forEach((input) => {
     input.addEventListener("change", () => {
-      updateMultiFilterLabel(trigger, panel, defaultLabel, labelFormatter);
-      syncTicketFilterPillStates();
-      if (typeof onChange === "function") onChange();
-      else renderTickets();
+      withPreservedPortalScroll(() => {
+        updateMultiFilterLabel(trigger, panel, defaultLabel, labelFormatter);
+        syncTicketFilterPillStates();
+        if (typeof onChange === "function") onChange();
+        else renderTickets();
+      });
     });
   });
 
   updateMultiFilterLabel(trigger, panel, defaultLabel, labelFormatter);
   panel.hidden = true;
   trigger.setAttribute("aria-expanded", "false");
+  clearFilterPanelFixedPosition(panel);
 }
 
 function populatePresentationTypeFilter() {
@@ -6268,19 +6272,152 @@ function filtersPanelHasNestedOpen(panel) {
     .some((entry) => entry && !entry.hidden);
 }
 
+function capturePortalScrollState() {
+  const nodes = [];
+  const add = (el) => {
+    if (!el) return;
+    nodes.push({ el, top: el.scrollTop, left: el.scrollLeft });
+  };
+  add(document.scrollingElement);
+  add(document.querySelector(".tab-panel.active"));
+  document.querySelectorAll(".table-wrap").forEach(add);
+  return {
+    windowX: window.scrollX,
+    windowY: window.scrollY,
+    nodes
+  };
+}
+
+function restorePortalScrollState(state) {
+  if (!state) return;
+  window.scrollTo(state.windowX, state.windowY);
+  state.nodes.forEach(({ el, top, left }) => {
+    if (!el || !el.isConnected) return;
+    el.scrollTop = top;
+    el.scrollLeft = left;
+  });
+}
+
+function withPreservedPortalScroll(work) {
+  const state = capturePortalScrollState();
+  const result = work();
+  restorePortalScrollState(state);
+  window.requestAnimationFrame(() => restorePortalScrollState(state));
+  return result;
+}
+
+function isDesktopFilterViewport() {
+  return window.innerWidth > 768;
+}
+
+function clearFilterPanelFixedPosition(panel) {
+  if (!panel) return;
+  panel.classList.remove("is-filter-fixed");
+  panel.style.position = "";
+  panel.style.top = "";
+  panel.style.left = "";
+  panel.style.right = "";
+  panel.style.bottom = "";
+  panel.style.minWidth = "";
+  panel.style.maxHeight = "";
+  panel.style.zIndex = "";
+  panel.style.width = "";
+}
+
+function clearFiltersMegaFixedPosition(panel) {
+  if (!panel) return;
+  panel.style.position = "";
+  panel.style.top = "";
+  panel.style.left = "";
+  panel.style.right = "";
+  panel.style.bottom = "";
+  panel.style.width = "";
+  panel.style.minWidth = "";
+  panel.style.maxWidth = "";
+  panel.style.zIndex = "";
+}
+
+function positionFixedFilterPanel(panel, trigger) {
+  if (!panel || !trigger || panel.hidden) return;
+  const rect = trigger.getBoundingClientRect();
+  const gap = 4;
+  const viewportH = window.innerHeight;
+  const viewportW = document.documentElement.clientWidth;
+  panel.classList.add("is-filter-fixed");
+  panel.style.position = "fixed";
+  panel.style.zIndex = "1400";
+  panel.style.right = "auto";
+  panel.style.minWidth = `${Math.max(Math.round(rect.width), 168)}px`;
+  const estimatedHeight = Math.min(panel.scrollHeight || 220, 280);
+  const spaceBelow = viewportH - rect.bottom - 8;
+  const openUp = spaceBelow < Math.min(estimatedHeight, 140) && rect.top > spaceBelow;
+  if (openUp) {
+    panel.style.top = "auto";
+    panel.style.bottom = `${Math.max(8, viewportH - rect.top + gap)}px`;
+    panel.style.maxHeight = `${Math.max(120, rect.top - 12)}px`;
+  } else {
+    panel.style.bottom = "auto";
+    panel.style.top = `${rect.bottom + gap}px`;
+    panel.style.maxHeight = `${Math.max(120, viewportH - rect.bottom - 12)}px`;
+  }
+  const panelWidth = Math.max(panel.getBoundingClientRect().width, rect.width, 168);
+  let left = rect.left;
+  if (left + panelWidth > viewportW - 8) left = Math.max(8, viewportW - panelWidth - 8);
+  panel.style.left = `${Math.max(8, left)}px`;
+}
+
+function positionFiltersMegaPanel(toggle, panel) {
+  if (!toggle || !panel || panel.hidden) return;
+  if (!isDesktopFilterViewport()) {
+    clearFiltersMegaFixedPosition(panel);
+    return;
+  }
+  const rect = toggle.getBoundingClientRect();
+  const width = Math.min(560, window.innerWidth - 24);
+  panel.style.position = "fixed";
+  panel.style.zIndex = "1300";
+  panel.style.top = `${Math.round(rect.bottom + 8)}px`;
+  panel.style.left = "auto";
+  panel.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`;
+  panel.style.bottom = "auto";
+  panel.style.width = `${width}px`;
+  panel.style.minWidth = `${Math.min(width, 520)}px`;
+  panel.style.maxWidth = `${width}px`;
+}
+
+function repositionOpenFilterOverlays() {
+  document.querySelectorAll(".filters-mega").forEach((panel) => {
+    if (panel.hidden) return;
+    const toggle = panel.closest(".ticket-filters-control")?.querySelector(".filters-trigger-btn");
+    if (toggle) positionFiltersMegaPanel(toggle, panel);
+  });
+  allMultiFilters().forEach(({ panel, trigger }) => {
+    if (!panel || panel.hidden || !trigger) return;
+    if (trigger.closest(".ticket-filters, .filters-mega, .presentation-filters")) {
+      positionFixedFilterPanel(panel, trigger);
+    }
+  });
+}
+
 function setFiltersMegaOpen(toggle, panel, open) {
   if (!panel || !toggle) return;
-  panel.hidden = !open;
-  toggle.setAttribute("aria-expanded", open ? "true" : "false");
-  toggle.classList.toggle("is-open", open);
-  if (!open) {
-    panel.querySelectorAll(".multi-select-panel").forEach((nested) => {
-      nested.hidden = true;
-    });
-    panel.querySelectorAll(".multi-select-trigger").forEach((nestedTrigger) => {
-      nestedTrigger.setAttribute("aria-expanded", "false");
-    });
-  }
+  withPreservedPortalScroll(() => {
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    toggle.classList.toggle("is-open", open);
+    if (!open) {
+      panel.querySelectorAll(".multi-select-panel").forEach((nested) => {
+        nested.hidden = true;
+        clearFilterPanelFixedPosition(nested);
+      });
+      panel.querySelectorAll(".multi-select-trigger").forEach((nestedTrigger) => {
+        nestedTrigger.setAttribute("aria-expanded", "false");
+      });
+      clearFiltersMegaFixedPosition(panel);
+      return;
+    }
+    positionFiltersMegaPanel(toggle, panel);
+  });
 }
 
 function closeAllFiltersMegaMenus(exceptPanel = null) {
@@ -6408,8 +6545,23 @@ function syncSelectFilterPillStates(root = document) {
   });
 }
 
+function initFilterOverlayStability() {
+  if (document.documentElement.dataset.filterOverlayStabilityBound === "1") return;
+  document.documentElement.dataset.filterOverlayStabilityBound = "1";
+  const restoreAfterFilterPointer = (event) => {
+    if (!event.target?.closest?.(".ticket-filters, .filters-mega, .multi-select-panel, .presentation-filters")) return;
+    const state = capturePortalScrollState();
+    window.requestAnimationFrame(() => restorePortalScrollState(state));
+  };
+  document.addEventListener("pointerdown", restoreAfterFilterPointer, true);
+  document.addEventListener("focusin", restoreAfterFilterPointer, true);
+  window.addEventListener("resize", repositionOpenFilterOverlays);
+  window.addEventListener("scroll", repositionOpenFilterOverlays, true);
+}
+
 function initTicketFilterChrome() {
   initAllFiltersMegaMenus();
+  initFilterOverlayStability();
 
   ticketSearchFilter?.addEventListener("input", () => syncTicketFilterPillStates());
   ticketSortFilter?.addEventListener("change", () => syncTicketFilterPillStates());
@@ -6480,20 +6632,30 @@ function alignMultiFilterPanel(panel) {
 function toggleMultiFilterPanel(panel, trigger, { forceOpen = null } = {}) {
   if (!panel || !trigger) return;
   const willOpen = forceOpen == null ? panel.hidden : Boolean(forceOpen);
-  if (willOpen) {
-    // Owner/Type/etc. live inside #ticketAdvancedFilters — keep that pane open.
-    const nestedInFilters = Boolean(
-      trigger.closest(".filters-mega, #ticketAdvancedFilters")
-      || panel.closest(".filters-mega, #ticketAdvancedFilters")
-    );
-    closeTicketExclusivePopovers(nestedInFilters ? "filters" : "multi-filter");
-  }
-  closeMultiFilterPanels(willOpen ? panel : null);
-  panel.hidden = !willOpen;
-  if (willOpen) alignMultiFilterPanel(panel);
-  trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
-  const pill = trigger.closest(".filter-pill, .filters-mega-item");
-  pill?.classList.toggle("is-open", willOpen);
+  withPreservedPortalScroll(() => {
+    if (willOpen) {
+      // Owner/Type/etc. live inside #ticketAdvancedFilters — keep that pane open.
+      const nestedInFilters = Boolean(
+        trigger.closest(".filters-mega, #ticketAdvancedFilters")
+        || panel.closest(".filters-mega, #ticketAdvancedFilters")
+      );
+      closeTicketExclusivePopovers(nestedInFilters ? "filters" : "multi-filter");
+    }
+    closeMultiFilterPanels(willOpen ? panel : null);
+    panel.hidden = !willOpen;
+    if (willOpen) {
+      if (trigger.closest(".ticket-filters, .filters-mega, .presentation-filters")) {
+        positionFixedFilterPanel(panel, trigger);
+      } else {
+        alignMultiFilterPanel(panel);
+      }
+    } else {
+      clearFilterPanelFixedPosition(panel);
+    }
+    trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    const pill = trigger.closest(".filter-pill, .filters-mega-item");
+    pill?.classList.toggle("is-open", willOpen);
+  });
 }
 
 function initMultiFilterControls() {
@@ -13062,6 +13224,7 @@ function scheduleSecondaryTicketPanels(tickets) {
 }
 
 function renderTickets(options = {}) {
+  const scrollState = capturePortalScrollState();
   const tickets = getValidTickets();
   const dataSignature = computeTicketsDataSignature(tickets);
   if (options.skipIfUnchanged && dataSignature === lastRenderedTicketsSignature && !options.force) {
@@ -13245,6 +13408,8 @@ function renderTickets(options = {}) {
 
   refreshMyFocusFromTickets(tickets);
   lastRenderedTicketsSignature = dataSignature;
+  restorePortalScrollState(scrollState);
+  window.requestAnimationFrame(() => restorePortalScrollState(scrollState));
 }
 
 function applyCreatedTicketSyncResult(localTicket, result = {}) {
