@@ -8,6 +8,10 @@ const TICKETS_BROADCAST_CHANNEL = "tarmal-ticket-drafts-bc";
 const form = document.querySelector("#ticketForm");
 const ticketFormOwnerPanel = document.querySelector("#ticketFormOwnerPanel");
 const ticketFormOwnerTrigger = document.querySelector("#ticketFormOwnerTrigger");
+const ticketEditOwnerPanel = document.querySelector("#ticketEditOwnerPanel");
+const ticketEditOwnerTrigger = document.querySelector("#ticketEditOwnerTrigger");
+const ticketCreateJuniorNote = document.querySelector("#ticketCreateJuniorNote");
+const ticketEditJuniorNote = document.querySelector("#ticketEditJuniorNote");
 const ticketFormSubmitButton = document.querySelector("#ticketFormSubmitButton");
 const ticketFormSubmitLabel = document.querySelector("#ticketFormSubmitLabel");
 const ticketSubmitProgress = document.querySelector("#ticketSubmitProgress");
@@ -341,7 +345,7 @@ function uniqueCaseInsensitive(values) {
 
 const ticketMultiFilters = [
   { panel: ticketStatusFilterPanel, trigger: ticketStatusFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Status },
-  { panel: ticketOwnerFilterPanel, trigger: ticketOwnerFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Owner },
+  { panel: ticketOwnerFilterPanel, trigger: ticketOwnerFilterTrigger, defaultLabel: "All", getValues: (ticket) => getTicketAssignees(ticket) },
   { panel: ticketTypeFilterPanel, trigger: ticketTypeFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Type, extraOptions: ["Project"] },
   { panel: ticketCompanyFilterPanel, trigger: ticketCompanyFilterTrigger, defaultLabel: "All", getValues: (ticket) => getTicketCompany(ticket), staticOptions: ["TWP", "FIL", "FAL", "BDL", "TMM"] },
   { panel: ticketPriorityFilterPanel, trigger: ticketPriorityFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Priority, labelFormatter: formatPriorityLabel },
@@ -351,7 +355,7 @@ const ticketMultiFilters = [
 
 const projectMultiFilters = [
   { panel: projectStatusFilterPanel, trigger: projectStatusFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Status },
-  { panel: projectOwnerFilterPanel, trigger: projectOwnerFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Owner },
+  { panel: projectOwnerFilterPanel, trigger: projectOwnerFilterTrigger, defaultLabel: "All", getValues: (ticket) => getTicketAssignees(ticket) },
   { panel: projectRaisedByFilterPanel, trigger: projectRaisedByFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket["Raised By"] },
   { panel: projectTypeFilterPanel, trigger: projectTypeFilterTrigger, defaultLabel: "All", getValues: (ticket) => ticket.Type, staticOptions: ["SAP", "Infra", "MOM"] },
   { panel: projectCompanyFilterPanel, trigger: projectCompanyFilterTrigger, defaultLabel: "All", getValues: (ticket) => getTicketCompany(ticket), staticOptions: ["TWP", "FIL", "FAL", "BDL", "TMM"] },
@@ -839,6 +843,7 @@ function slimTicketForDraftStorage(ticket) {
     Task: cleanText(ticket.Task),
     Priority: ticket.Priority || "",
     Owner: cleanText(ticket.Owner),
+    Assignees: formatAssignees(ticket.Assignees || ticket.assignees || ticket.Owner),
     "Raised By": cleanText(ticket["Raised By"]),
     Status: cleanText(ticket.Status),
     Type: cleanText(ticket.Type),
@@ -2258,6 +2263,7 @@ const PENDING_SYNC_FIELD_KEYS = [
   "Task",
   "Priority",
   "Owner",
+  "Assignees",
   "Raised By",
   "Status",
   "Type",
@@ -2286,6 +2292,11 @@ function ticketFieldMatches(field, local, remote) {
       return normalizePriority(local.Priority) === normalizePriority(remote.Priority);
     case "Owner":
       return cleanText(local.Owner) === cleanText(remote.Owner);
+    case "Assignees":
+      if (!Object.prototype.hasOwnProperty.call(remote, "Assignees") && !cleanText(remote.Assignees)) {
+        return formatAssignees(local.Assignees || local.Owner) === formatAssignees(remote.Owner);
+      }
+      return formatAssignees(local.Assignees || local.Owner) === formatAssignees(remote.Assignees || remote.Owner);
     case "Raised By":
       return cleanText(local["Raised By"]) === cleanText(remote["Raised By"]);
     case "Status":
@@ -2474,6 +2485,14 @@ function mergeTicketFromSheet(remoteTicket, index, localBySheetRow = null, local
     pendingFields: preservePendingEdits ? remainingPendingFields : [],
     closedOn: mergedClosedOn(local, remoteTicket, preservePendingEdits, remainingPendingFields),
     Company: cleanText(remoteTicket.Company) || cleanText(preserveFields.Company) || cleanText(local?.Company) || "",
+    Assignees: formatAssignees(
+      preserveFields.Assignees
+      || remoteTicket.Assignees
+      || local?.Assignees
+      || remoteTicket.Owner
+      || local?.Owner
+      || ""
+    ),
     notesOmitted: undefined
   });
 }
@@ -3117,6 +3136,7 @@ function buildTicketSheetPayload(ticket, options = {}) {
     Task: ticket.Task,
     Priority: ticket.Priority,
     Owner: cleanText(ticket.Owner),
+    Assignees: formatAssignees(ticket.Assignees || ticket.Owner),
     "Raised By": ticket["Raised By"],
     Status: ticket.Status,
     Type: ticket.Type,
@@ -3616,7 +3636,8 @@ function normalizeTicket(ticket) {
   return {
     Task: cleanText(ticket.Task),
     Priority: normalizePriority(ticket.Priority),
-    Owner: cleanText(ticket.Owner),
+    Owner: cleanText(ticket.Owner) || primaryOwnerFromAssignees(ticket.Assignees || ticket.assignees),
+    Assignees: formatAssignees(getTicketAssignees(ticket)),
     "Raised By": cleanText(ticket["Raised By"]),
     // Legacy Pending Approval heals to Completed (manager approval removed).
     Status: coerceStatusForTicketType(ticket.Status, normalizedType),
@@ -3818,7 +3839,7 @@ function filterTicketsByPerformancePeriod(tickets, periodId = selectedPerformanc
 
 function getPerformancePeriodStatusSortOrder(status) {
   const cls = statusClass(status);
-  if (cls === "status-progress") return 0;
+  if (cls === "status-progress" || cls === "status-partial") return 0;
   if (cls === "status-blocked") return 1;
   if (cls === "status-approval") return 2;
   if (cls === "status-completed") return 3;
@@ -3918,7 +3939,7 @@ function getTodayActivityStatusSortOrder(status) {
   const cls = statusClass(status);
   // Ascending: Completed → In progress → Blocked → Not started → other
   if (cls === "status-completed") return 1;
-  if (cls === "status-progress") return 2;
+  if (cls === "status-progress" || cls === "status-partial") return 2;
   if (cls === "status-blocked") return 3;
   if (cls === "status-pending") return 4;
   if (cls === "status-approval") return 5;
@@ -4068,7 +4089,7 @@ function getStatusSortOrder(status) {
   const cls = statusClass(status);
   if (cls === "status-completed") return 0;
   if (cls === "status-approval") return 1;
-  if (cls === "status-progress") return 2;
+  if (cls === "status-progress" || cls === "status-partial") return 2;
   if (cls === "status-pending") return 3;
   if (cls === "status-blocked") return 4;
   return 5;
@@ -5165,12 +5186,13 @@ function populateTicketEditStatusSelect(ticket) {
   if (isPendingApprovalStatus(currentStatus)) {
     currentStatus = "Completed";
   }
-  const options = ["Not started", "In progress", "Completed", "Blocked"];
+  const options = ["Not started", "In progress", "Partial complete", "Completed", "Blocked"];
 
   statusSelect.innerHTML = options
     .map((status) => `<option>${escapeHtml(status)}</option>`)
     .join("");
   statusSelect.value = options.includes(currentStatus) ? currentStatus : "Not started";
+  syncJuniorCompletionNote("edit", ticket);
 }
 
 function populateTicketEditApprovalNote(ticket) {
@@ -5212,6 +5234,146 @@ function getAllHierarchyUsers(hierarchy = readHierarchyRows()) {
   return hierarchy.map((entry) => entry.user).filter(isSelectableTicketOwner);
 }
 
+const PARTIAL_COMPLETE_STATUS = "Partial complete";
+const JUNIOR_COMPLETE_MESSAGE = "Junior assignees can update progress only. A senior assignee must mark this task Completed.";
+
+function parseAssignees(value) {
+  const text = Array.isArray(value) ? value.join(", ") : String(value || "");
+  const seen = new Set();
+  const names = [];
+  text.split(/[,;|/]+/).forEach((part) => {
+    const name = cleanText(part);
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    names.push(name);
+  });
+  return names;
+}
+
+function formatAssignees(value) {
+  return parseAssignees(value).join(", ");
+}
+
+function getTicketAssignees(ticket) {
+  const fromField = parseAssignees(ticket?.Assignees || ticket?.assignees || "");
+  if (fromField.length) return fromField;
+  const owner = cleanText(ticket?.Owner);
+  return owner ? [owner] : [];
+}
+
+function formatTicketAssignees(ticket) {
+  const names = getTicketAssignees(ticket);
+  return names.length ? names.join(", ") : cleanText(ticket?.Owner);
+}
+
+function ticketHasAssignee(ticket, ownerName) {
+  const needle = cleanText(ownerName);
+  if (!needle) return false;
+  return getTicketAssignees(ticket).some((name) =>
+    name.toLowerCase() === needle.toLowerCase() || matchesHierarchyIdentity(name, needle)
+  );
+}
+
+function hierarchyDepth(userName, hierarchy = readHierarchyRows()) {
+  let depth = 0;
+  let current = hierarchy.find((entry) => matchesHierarchyIdentity(userName, entry.user));
+  while (current?.manager && depth < 20) {
+    depth += 1;
+    const managerName = cleanText(current.manager);
+    current = hierarchy.find((entry) => matchesHierarchyIdentity(managerName, entry.user));
+  }
+  return depth;
+}
+
+function primaryOwnerFromAssignees(names) {
+  const list = parseAssignees(names);
+  if (!list.length) return "";
+  const hierarchy = readHierarchyRows();
+  return list.slice().sort((left, right) => {
+    const depthDiff = hierarchyDepth(left, hierarchy) - hierarchyDepth(right, hierarchy);
+    if (depthDiff !== 0) return depthDiff;
+    return String(left).localeCompare(String(right));
+  })[0];
+}
+
+function isHierarchyAncestor(seniorName, juniorName, hierarchy = readHierarchyRows()) {
+  const senior = cleanText(seniorName);
+  const junior = cleanText(juniorName);
+  if (!senior || !junior) return false;
+  if (matchesHierarchyIdentity(senior, junior)) return false;
+  let current = hierarchy.find((entry) => matchesHierarchyIdentity(junior, entry.user));
+  let guard = 0;
+  while (current?.manager && guard < 20) {
+    guard += 1;
+    if (matchesHierarchyIdentity(current.manager, senior)) return true;
+    const managerName = cleanText(current.manager);
+    current = hierarchy.find((entry) => matchesHierarchyIdentity(managerName, entry.user));
+  }
+  return false;
+}
+
+function canOverrideJuniorCompleteGate(user = Auth.currentUser()) {
+  if (!user) return false;
+  if (userHasFullAdminRights(user)) return true;
+  return canMarkOutsideOfficeHours(user);
+}
+
+function currentUserIsJuniorOnTicket(ticket, user = Auth.currentUser()) {
+  if (!user || canOverrideJuniorCompleteGate(user)) return false;
+  const assignees = getTicketAssignees(ticket);
+  if (assignees.length < 2) return false;
+  const actorEntry = resolveHierarchyUser(user);
+  const actorUser = cleanText(actorEntry?.user) || cleanText(user.name) || cleanText(user.username);
+  if (!actorUser) return false;
+  const actorEmail = cleanText(user.email).toLowerCase();
+  const hierarchy = readHierarchyRows();
+  return assignees.some((other) => {
+    if (matchesHierarchyIdentity(actorUser, other)) return false;
+    if (matchesHierarchyIdentity(user.name, other) || matchesHierarchyIdentity(user.username, other)) return false;
+    if (actorEmail) {
+      const otherEntry = hierarchy.find((entry) => matchesHierarchyIdentity(other, entry.user));
+      if (otherEntry?.email && otherEntry.email.toLowerCase() === actorEmail) return false;
+    }
+    return isHierarchyAncestor(other, actorUser, hierarchy);
+  });
+}
+
+function getJuniorCompletionError(ticket) {
+  const status = cleanText(ticket?.Status);
+  if (statusClass(status) !== "status-completed") return "";
+  if (!currentUserIsJuniorOnTicket(ticket)) return "";
+  return JUNIOR_COMPLETE_MESSAGE;
+}
+
+function ticketMatchesOwnerFilter(ticket, ownerValues) {
+  if (!ownerValues?.length) return true;
+  return ownerValues.some((owner) => ticketHasAssignee(ticket, owner));
+}
+
+function isTicketVisibleToCurrentUser(ticket) {
+  if (hasFullHierarchyAccess()) return true;
+  return getTicketAssignees(ticket).some((owner) => isOwnerVisibleToCurrentUser(owner));
+}
+
+function syncJuniorCompletionNote(formKind, ticket) {
+  const note = formKind === "edit" ? ticketEditJuniorNote : ticketCreateJuniorNote;
+  const formElement = formKind === "edit" ? ticketEditForm : form;
+  const statusSelect = formElement?.elements?.Status;
+  const junior = currentUserIsJuniorOnTicket(ticket);
+  if (note) {
+    note.hidden = !junior;
+    note.textContent = junior ? JUNIOR_COMPLETE_MESSAGE : "";
+  }
+  if (!statusSelect) return;
+  [...statusSelect.options].forEach((option) => {
+    if (String(option.value || option.textContent).trim().toLowerCase() === "completed") {
+      option.disabled = junior;
+    }
+  });
+}
+
 function hasFullHierarchyAccess() {
   return Auth.isAdminLevelUser();
 }
@@ -5219,9 +5381,10 @@ function hasFullHierarchyAccess() {
 function collectTicketOwnerNames(tickets = readTickets().map(normalizeTicket)) {
   const owners = new Set();
   tickets.forEach((ticket) => {
-    const owner = cleanText(ticket.Owner);
-    if (!owner || owner.toLowerCase() === "owner" || /^\*.*\*$/.test(owner)) return;
-    owners.add(owner);
+    getTicketAssignees(ticket).forEach((owner) => {
+      if (!owner || owner.toLowerCase() === "owner" || /^\*.*\*$/.test(owner)) return;
+      owners.add(owner);
+    });
   });
   return owners;
 }
@@ -5260,7 +5423,7 @@ function isOwnerVisibleToCurrentUser(owner) {
 function applyTicketVisibilityFilter(tickets) {
   // Owner/team based only — never hide SAP/Infra project tickets from their non-admin owners.
   if (hasFullHierarchyAccess()) return tickets;
-  return tickets.filter((ticket) => isOwnerVisibleToCurrentUser(ticket.Owner));
+  return tickets.filter((ticket) => isTicketVisibleToCurrentUser(ticket));
 }
 
 function occurrenceIdentityKey(ticket) {
@@ -5506,6 +5669,19 @@ function getNewTicketOwners() {
   return ticketFormOwnerPanel ? getMultiFilterValues(ticketFormOwnerPanel).filter(Boolean) : [];
 }
 
+function getEditTicketAssignees() {
+  return ticketEditOwnerPanel ? getMultiFilterValues(ticketEditOwnerPanel).filter(Boolean) : [];
+}
+
+function updateTicketEditOwnerLabel() {
+  if (!ticketEditOwnerTrigger || !ticketEditOwnerPanel) return;
+  updateMultiFilterLabel(ticketEditOwnerTrigger, ticketEditOwnerPanel, "Select assignees");
+  const hiddenOwner = ticketEditForm?.elements?.Owner;
+  if (hiddenOwner) {
+    hiddenOwner.value = primaryOwnerFromAssignees(getEditTicketAssignees()) || "";
+  }
+}
+
 function isSelectableTicketOwner(owner) {
   const name = String(owner || "").trim();
   return name && !EXCLUDED_TICKET_OWNERS.has(name);
@@ -5513,10 +5689,9 @@ function isSelectableTicketOwner(owner) {
 
 function updateTicketFormOwnerLabel() {
   if (!ticketFormOwnerTrigger || !ticketFormOwnerPanel) return;
-  updateMultiFilterLabel(ticketFormOwnerTrigger, ticketFormOwnerPanel, "Select owners");
+  updateMultiFilterLabel(ticketFormOwnerTrigger, ticketFormOwnerPanel, "Select assignees");
   if (ticketFormSubmitLabel && !ticketFormSubmitButton?.disabled) {
-    const count = getNewTicketOwners().length;
-    ticketFormSubmitLabel.textContent = count > 1 ? `Submit ${count} Tickets` : "Submit Ticket";
+    ticketFormSubmitLabel.textContent = "Submit Ticket";
   }
 }
 
@@ -5616,7 +5791,7 @@ function populateTicketFormOwners(tickets = getValidTickets()) {
 
   const owners = [...new Set([
     ...getVisibleOwnerNames(),
-    ...tickets.map((ticket) => ticket.Owner).filter(isOwnerVisibleToCurrentUser)
+    ...tickets.flatMap((ticket) => getTicketAssignees(ticket)).filter(isOwnerVisibleToCurrentUser)
   ])].filter(isOwnerVisibleToCurrentUser).sort((a, b) => String(a).localeCompare(String(b)));
   const selected = new Set(getNewTicketOwners());
 
@@ -5639,7 +5814,7 @@ let lastTicketFormOwnerSignature = "";
 function populateTicketFormOwnersIfNeeded(tickets = getValidTickets()) {
   const signature = [...new Set([
     ...getVisibleOwnerNames(),
-    ...tickets.map((ticket) => ticket.Owner).filter(isOwnerVisibleToCurrentUser)
+    ...tickets.flatMap((ticket) => getTicketAssignees(ticket)).filter(isOwnerVisibleToCurrentUser)
   ])].sort().join("|");
   if (signature === lastTicketFormOwnerSignature) return;
   lastTicketFormOwnerSignature = signature;
@@ -5722,6 +5897,11 @@ function applySurajTicketCreateDefaults({ force = false } = {}) {
 function onTicketFormOwnerChange() {
   updateTicketFormOwnerLabel();
   applySurajTicketCreateDefaults();
+  syncJuniorCompletionNote("create", {
+    Assignees: formatAssignees(getNewTicketOwners()),
+    Owner: primaryOwnerFromAssignees(getNewTicketOwners()),
+    Status: form?.elements?.Status?.value
+  });
 }
 
 function initTicketFormOwnerSelect() {
@@ -5751,6 +5931,10 @@ function closeMultiFilterPanels(exceptPanel = null) {
   if (ticketFormOwnerPanel && ticketFormOwnerPanel !== exceptPanel) {
     ticketFormOwnerPanel.hidden = true;
     ticketFormOwnerTrigger?.setAttribute("aria-expanded", "false");
+  }
+  if (ticketEditOwnerPanel && ticketEditOwnerPanel !== exceptPanel) {
+    ticketEditOwnerPanel.hidden = true;
+    ticketEditOwnerTrigger?.setAttribute("aria-expanded", "false");
   }
 }
 
@@ -5851,7 +6035,10 @@ function ticketMatchesSelectedTypes(ticket, typeValues) {
 function populateFilterOptions(tickets) {
   ticketMultiFilters.forEach((filter) => {
     if (!filter.panel || !filter.trigger) return;
-    const values = tickets.map(filter.getValues);
+    const values = tickets.flatMap((ticket) => {
+      const raw = filter.getValues(ticket);
+      return Array.isArray(raw) ? raw : [raw];
+    });
     populateMultiFilter(
       filter.panel,
       filter.trigger,
@@ -5872,7 +6059,10 @@ function populateProjectFilterOptions(tickets) {
     populateMultiFilter(
       filter.panel,
       filter.trigger,
-      projectTickets.map(filter.getValues),
+      projectTickets.flatMap((ticket) => {
+        const raw = filter.getValues(ticket);
+        return Array.isArray(raw) ? raw : [raw];
+      }),
       filter.defaultLabel,
       filter.labelFormatter || null,
       filter.staticOptions || null
@@ -5903,7 +6093,7 @@ function ticketSearchHaystack(ticket) {
     ticket.Task,
     ticket.Remarks,
     ticket["Raised By"],
-    ticket.Owner,
+    formatTicketAssignees(ticket),
     ticket.Type,
     ticket.Status,
     getTicketCompany(ticket)
@@ -6065,7 +6255,7 @@ function applyTicketFilters(tickets) {
     if (outsideHoursOnly && !completionOutsideOffice(ticket)) return false;
     if (completedDateOnly && !isTicketCompletedInActiveDateFilter(ticket)) return false;
     if (!ticketMatchesSelectedStatuses(ticket, statusValues)) return false;
-    if (ownerValues.length && !ownerValues.includes(ticket.Owner)) return false;
+    if (!ticketMatchesOwnerFilter(ticket, ownerValues)) return false;
     if (!ticketMatchesSelectedTypes(ticket, typeValues)) return false;
     if (!ticketMatchesSelectedCompanies(ticket, companyValues)) return false;
     if (priorityValues.length && !priorityValues.includes(ticket.Priority)) return false;
@@ -6103,7 +6293,7 @@ function applyProjectFilters(tickets) {
 
   const filtered = tickets.filter((ticket) => {
     if (!ticketMatchesSelectedStatuses(ticket, statusValues)) return false;
-    if (ownerValues.length && !ownerValues.includes(ticket.Owner)) return false;
+    if (!ticketMatchesOwnerFilter(ticket, ownerValues)) return false;
     if (raisedByValues.length && !raisedByValues.includes(ticket["Raised By"])) return false;
     if (typeValues.length) {
       const selectedTypes = typeValues.map((value) => String(value).trim().toLowerCase());
@@ -6840,6 +7030,7 @@ function formatDate(value) {
 function statusClass(status) {
   const value = String(status || "").trim().toLowerCase();
   if (value === "completed" || value === "complete" || value === "done") return "status-completed";
+  if (value === "partial complete" || value === "partial" || value === "partially complete") return "status-partial";
   if (value === "in progress" || value === "progress" || value === "ongoing") return "status-progress";
   if (value === "pending approval") return "status-approval";
   if (value === "not started" || value === "not started " || value === "pending") return "status-pending";
@@ -6848,7 +7039,9 @@ function statusClass(status) {
 }
 
 function kanbanColumnId(status) {
-  return statusClass(status).replace("status-", "");
+  const cls = statusClass(status);
+  if (cls === "status-partial") return "progress";
+  return cls.replace("status-", "");
 }
 
 function applyKanbanFilters(tickets) {
@@ -6859,7 +7052,7 @@ function applyKanbanFilters(tickets) {
 
   const filtered = tickets.filter((ticket) => {
     if (!showCompleted && kanbanColumnId(ticket.Status) === "completed") return false;
-    if (owner && ticket.Owner !== owner) return false;
+    if (owner && !ticketHasAssignee(ticket, owner)) return false;
     if (priority && normalizePriority(ticket.Priority) !== priority) return false;
     if (!search) return true;
     return ticketSearchHaystack(ticket).includes(search);
@@ -6873,7 +7066,7 @@ let lastKanbanOwnerSignature = "";
 function populateKanbanOwnerFilter(tickets) {
   if (!kanbanOwnerFilter) return;
 
-  const owners = [...new Set(tickets.map((ticket) => ticket.Owner).filter(Boolean))].sort((a, b) =>
+  const owners = [...new Set(tickets.flatMap((ticket) => getTicketAssignees(ticket)).filter(Boolean))].sort((a, b) =>
     String(a).localeCompare(String(b))
   );
   const signature = owners.join("|");
@@ -6914,7 +7107,7 @@ function renderKanbanCard(ticket) {
       <div class="kanban-card-meta">
         <span class="owner-chip">
           <span class="owner-avatar">${escapeHtml(ownerInitials(ticket.Owner))}</span>
-          ${escapeHtml(ticket.Owner || "No owner")}
+          ${escapeHtml(formatTicketAssignees(ticket) || "No owner")}
         </span>
         ${ticket["Start date"] ? `<span class="kanban-card-date">${escapeHtml(formatDate(ticket["Start date"]))}</span>` : ""}
       </div>
@@ -7359,6 +7552,7 @@ function statusChartColor(status) {
   if (cls === "status-completed") return "#22c55e";
   if (cls === "status-approval") return "#ea580c";
   if (cls === "status-progress") return "#eab308";
+  if (cls === "status-partial") return "#2563eb";
   if (cls === "status-pending") return "#ef4444";
   if (cls === "status-blocked") return "#a855f7";
   return "#94a3b8";
@@ -7459,6 +7653,7 @@ function dashboardStatusColor(status) {
   const cls = statusClass(status);
   if (cls === "status-completed") return "#22c55e";
   if (cls === "status-progress") return "#0ea5e9";
+  if (cls === "status-partial") return "#2563eb";
   if (cls === "status-pending") return "#eab308";
   if (cls === "status-blocked") return "#ef4444";
   if (cls === "status-approval") return "#ea580c";
@@ -8029,6 +8224,8 @@ function ticketHasEndDate(ticket) {
 }
 
 function getTicketCompletionError(ticket) {
+  const juniorError = getJuniorCompletionError(ticket);
+  if (juniorError) return juniorError;
   if (!isTicketCompleted(ticket)) return "";
   if (ticketHasEndDate(ticket)) return "";
   return "End date is required before marking a ticket as Completed.";
@@ -8043,6 +8240,15 @@ function onTicketStatusChangeForEndDate(event) {
   syncOutsideHoursFormField(formKind, formKind === "edit" ? activeEditTicket : null, {
     forceOutsideHours: formKind === "edit" && activeEditForceOutsideHours
   });
+  const formKindTicket = formKind === "edit"
+    ? { ...(activeEditTicket || {}), Status: statusField.value, Assignees: formatAssignees(getEditTicketAssignees()), Owner: ticketEditForm?.elements?.Owner?.value || activeEditTicket?.Owner }
+    : { Status: statusField.value, Assignees: formatAssignees(getNewTicketOwners()), Owner: primaryOwnerFromAssignees(getNewTicketOwners()) };
+  syncJuniorCompletionNote(formKind, formKindTicket);
+  if (currentUserIsJuniorOnTicket(formKindTicket) && statusClass(statusField.value) === "status-completed") {
+    statusField.value = PARTIAL_COMPLETE_STATUS;
+    alert(JUNIOR_COMPLETE_MESSAGE);
+    return;
+  }
   if (statusClass(statusField.value) !== "status-completed") return;
   setTicketFormDateToToday(formElement, "End date");
 }
@@ -8080,7 +8286,7 @@ function formatResolutionDays(days) {
 }
 
 function computeOwnerPerformance(tickets, owner) {
-  const assigned = tickets.filter((ticket) => cleanText(ticket.Owner) === owner);
+  const assigned = tickets.filter((ticket) => ticketHasAssignee(ticket, owner));
   const completed = assigned.filter(isTicketCompleted);
 
   return {
@@ -8088,7 +8294,10 @@ function computeOwnerPerformance(tickets, owner) {
     assigned: assigned.length,
     completed: completed.length,
     completionRate: assigned.length ? Math.round((completed.length / assigned.length) * 100) : 0,
-    inProgress: assigned.filter((ticket) => ticket.Status === "In progress").length,
+    inProgress: assigned.filter((ticket) => {
+      const cls = statusClass(ticket.Status);
+      return cls === "status-progress" || cls === "status-partial";
+    }).length,
     pending: assigned.filter((ticket) => ticket.Status === "Not started").length,
     blocked: assigned.filter((ticket) => statusClass(ticket.Status) === "status-blocked").length,
     overdue: assigned.filter(isTicketOverdue).length,
@@ -8110,8 +8319,9 @@ function getPerformanceOwners(tickets) {
     const owners = new Set(collectTicketOwnerNames(tickets));
     getAllHierarchyUsers().forEach((name) => owners.add(name));
     tickets.forEach((ticket) => {
-      const owner = cleanText(ticket.Owner);
-      if (owner) owners.add(owner);
+      getTicketAssignees(ticket).forEach((owner) => {
+        if (owner) owners.add(owner);
+      });
     });
     return [...owners]
       .filter((owner) => cleanText(owner) && owner.toLowerCase() !== "owner" && !/^\*.*\*$/.test(owner))
@@ -8121,8 +8331,9 @@ function getPerformanceOwners(tickets) {
   const visible = new Set(getVisibleOwnerNames().map((name) => name.toLowerCase()));
   const owners = new Set(getVisibleOwnerNames());
   tickets.forEach((ticket) => {
-    const owner = cleanText(ticket.Owner);
-    if (isValidOwnerName(owner) && visible.has(owner.toLowerCase())) owners.add(owner);
+    getTicketAssignees(ticket).forEach((owner) => {
+      if (isValidOwnerName(owner) && visible.has(owner.toLowerCase())) owners.add(owner);
+    });
   });
   EXCLUDED_TICKET_OWNERS.forEach((name) => owners.delete(name));
   return [...owners].sort((a, b) => a.localeCompare(b));
@@ -8175,7 +8386,7 @@ function getPerformanceFilteredTickets(tickets = getValidTickets()) {
   result = filterTicketsByPerformanceType(result);
   const selectedOwner = cleanText(performanceOwnerFilter?.value);
   if (selectedOwner) {
-    result = result.filter((ticket) => cleanText(ticket.Owner) === selectedOwner);
+    result = result.filter((ticket) => ticketHasAssignee(ticket, selectedOwner));
   } else {
     result = result.filter((ticket) => isValidOwnerName(ticket.Owner));
   }
@@ -8307,7 +8518,7 @@ function renderPerformancePeriodTable(tickets, owners, selectedOwner = "", perio
   const columns = visibleOwners
     .map((owner) => {
       const ownerTickets = sortTicketsForPeriodDisplay(
-        tickets.filter((ticket) => cleanText(ticket.Owner) === owner)
+        tickets.filter((ticket) => ticketHasAssignee(ticket, owner))
       );
       return { owner, tickets: ownerTickets };
     })
@@ -8400,7 +8611,7 @@ function renderPerformanceRecent(tickets, selectedOwner = "") {
         <div class="dashboard-recent-meta">
           <span class="owner-chip">
             <span class="owner-avatar">${escapeHtml(ownerInitials(ticket.Owner))}</span>
-            ${escapeHtml(ticket.Owner || "No owner")}
+            ${escapeHtml(formatTicketAssignees(ticket) || "No owner")}
           </span>
           <span>${escapeHtml(formatPriorityLabel(ticket.Priority))}</span>
           <span>${overdue ? "Overdue" : escapeHtml(formatActivityTime(ticket))}</span>
@@ -8428,7 +8639,7 @@ function renderPerformance(tickets) {
   const owners = getPerformanceOwners(tickets);
   const selectedOwner = cleanText(performanceOwnerFilter?.value);
   const scopedTickets = selectedOwner
-    ? periodTickets.filter((ticket) => cleanText(ticket.Owner) === selectedOwner)
+    ? periodTickets.filter((ticket) => ticketHasAssignee(ticket, selectedOwner))
     : periodTickets.filter((ticket) => isValidOwnerName(ticket.Owner));
 
   const completed = scopedTickets.filter(isTicketCompleted).length;
@@ -8580,7 +8791,7 @@ function renderLatestTickets(tickets) {
         <strong>${escapeHtml(ticket.Task)}</strong>
         <div class="latest-meta">
           <span>${escapeHtml(ticket.Status || "Blank")}</span>
-          <span>${escapeHtml(ticket.Owner || "No owner")}</span>
+          <span>${escapeHtml(formatTicketAssignees(ticket) || "No owner")}</span>
           <span>${escapeHtml(formatTodayActivityLabel(ticket))}</span>
         </div>
         ${renderScreenshotPreviewButton(ticket)}
@@ -8897,20 +9108,50 @@ async function ensureTicketSheetRow(ticket) {
   return Number(refreshed?.sheetRow) || 0;
 }
 
-function populateTicketEditOwnerSelect(selectedOwner = "") {
-  const select = ticketEditForm?.elements?.Owner;
-  if (!select) return;
-
+function populateTicketEditOwnerSelect(selectedOwner = "", selectedAssignees = null) {
+  const hiddenOwner = ticketEditForm?.elements?.Owner;
+  const assignees = parseAssignees(selectedAssignees && selectedAssignees.length ? selectedAssignees : selectedOwner);
   const owners = [...getVisibleOwnerNames()];
-  const current = cleanText(selectedOwner);
-  if (current && isSelectableTicketOwner(current) && !owners.includes(current)) {
-    owners.push(current);
+  assignees.forEach((name) => {
+    if (name && isSelectableTicketOwner(name) && !owners.includes(name)) owners.push(name);
+  });
+  const selected = new Set(assignees.map((name) => name.toLowerCase()));
+
+  if (ticketEditOwnerPanel && ticketEditOwnerTrigger) {
+    ticketEditOwnerPanel.innerHTML = owners.map((owner) => `
+      <label class="multi-select-option">
+        <input type="checkbox" value="${escapeHtml(owner)}" ${selected.has(owner.toLowerCase()) ? "checked" : ""}>
+        <span>${escapeHtml(owner)}</span>
+      </label>
+    `).join("");
+    ticketEditOwnerPanel.querySelectorAll("input[type='checkbox']").forEach((input) => {
+      input.addEventListener("change", () => {
+        updateTicketEditOwnerLabel();
+        syncJuniorCompletionNote("edit", {
+          ...(activeEditTicket || {}),
+          Assignees: formatAssignees(getEditTicketAssignees()),
+          Owner: primaryOwnerFromAssignees(getEditTicketAssignees()),
+          Status: ticketEditForm?.elements?.Status?.value
+        });
+      });
+    });
+    if (!ticketEditOwnerTrigger.dataset.bound) {
+      ticketEditOwnerTrigger.dataset.bound = "1";
+      ticketEditOwnerTrigger.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const willOpen = ticketEditOwnerPanel.hidden;
+        closeMultiFilterPanels(willOpen ? ticketEditOwnerPanel : null);
+        ticketEditOwnerPanel.hidden = !willOpen;
+        ticketEditOwnerTrigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      });
+      ticketEditOwnerPanel.addEventListener("click", (event) => event.stopPropagation());
+    }
+    updateTicketEditOwnerLabel();
   }
 
-  select.innerHTML = owners.map((owner) =>
-    `<option value="${escapeHtml(owner)}">${escapeHtml(owner)}</option>`
-  ).join("");
-  select.value = owners.includes(current) ? current : (owners[0] || "");
+  if (hiddenOwner) {
+    hiddenOwner.value = primaryOwnerFromAssignees(assignees) || cleanText(selectedOwner) || "";
+  }
 }
 
 function isSubtaskTicket(ticket) {
@@ -9187,6 +9428,11 @@ function openTicketCreateModal() {
   }
   resetTicketFormFocusToggle();
   syncOutsideHoursFormField("create");
+  syncJuniorCompletionNote("create", {
+    Assignees: formatAssignees(getNewTicketOwners()),
+    Owner: primaryOwnerFromAssignees(getNewTicketOwners()),
+    Status: form?.elements?.Status?.value
+  });
   form?.elements.Task?.focus();
 }
 
@@ -9280,7 +9526,7 @@ function openTicketEditor(sheetRow, options = {}) {
   ticketEditForm.elements.Task.value = ticket.Task || "";
   setTicketCompanyField(ticketEditForm, ticket, { manual: Boolean(normalizeTicketCompanyCode(ticket.Company)) });
   ticketEditForm.elements.Priority.value = normalizePriority(ticket.Priority);
-  populateTicketEditOwnerSelect(ticket.Owner || "");
+  populateTicketEditOwnerSelect(ticket.Owner || "", getTicketAssignees(ticket));
   ticketEditForm.elements["Raised By"].value = ticket["Raised By"] || "";
   // Existing ticket Raised By is treated as set (not auto) so Task edits won't overwrite it
   // until the user clears Raised By.
@@ -9403,6 +9649,11 @@ function ticketFromEditForm() {
   if (!payload.Recurrence && activeEditTicket?.RecurrenceParentId) {
     payload.RecurrenceParentId = cleanText(activeEditTicket.RecurrenceParentId);
   }
+  const editAssignees = getEditTicketAssignees();
+  if (editAssignees.length) {
+    payload.Assignees = formatAssignees(editAssignees);
+    payload.Owner = primaryOwnerFromAssignees(editAssignees) || payload.Owner;
+  }
   return payload;
 }
 
@@ -9455,6 +9706,7 @@ function ticketFromFormData(data, owner = "") {
     Task: String(data.get("Task") || "").trim(),
     Priority: normalizePriority(data.get("Priority")),
     Owner: cleanText(owner || data.get("Owner") || ""),
+    Assignees: formatAssignees(data.get("Assignees") || owner || data.get("Owner") || ""),
     "Raised By": String(data.get("Raised By") || "").trim(),
     Status: data.get("Status"),
     Type: data.get("Type"),
@@ -10041,6 +10293,7 @@ function applyTicketSyncResult(sheetRow, result = {}, expected = {}, options = {
     ...expected,
     Priority: expected.Priority ?? ticket.Priority,
     Owner: expected.Owner ?? ticket.Owner,
+    Assignees: expected.Assignees ?? ticket.Assignees ?? expected.Owner ?? ticket.Owner,
     "Raised By": expected["Raised By"] ?? ticket["Raised By"],
     Type: expected.Type ?? ticket.Type,
     Company: expected.Company ?? ticket.Company,
@@ -11562,7 +11815,7 @@ function populateTicketCreateFormFromSource(source) {
     NotesHtml: notesHtml
   });
 
-  selectTicketFormOwners([source.Owner].filter(Boolean));
+  selectTicketFormOwners(getTicketAssignees(source));
   applyTicketCreateParentFromSource(source);
 
   // Keep Suraj auto-defaults from overwriting the copied Type/Milestone.
@@ -11643,7 +11896,7 @@ function ticketMatchesPresentationOwner(ticket) {
     return getTicketOriginalOwnerValue(ticket) === "Bhanu";
   }
   if (selectedPresentationOwner === "Suraj") {
-    return cleanText(ticket?.Owner).toLowerCase() === "suraj";
+    return ticketHasAssignee(ticket, "Suraj");
   }
   return true;
 }
@@ -11802,6 +12055,10 @@ async function movePresentationTicketToColumn(sheetRow, columnId) {
   const priorStatus = cleanText(ticket.Status);
   if (priorStatus.toLowerCase() === nextStatus.toLowerCase()) return;
   if (kanbanColumnId(ticket.Status) === columnId) return;
+  if (/^completed$/i.test(nextStatus) && currentUserIsJuniorOnTicket(ticket)) {
+    alert(JUNIOR_COMPLETE_MESSAGE);
+    return;
+  }
 
   const withStatus = {
     ...ticket,
@@ -12051,7 +12308,7 @@ function renderPresentationCard(ticket, index) {
         <span class="status-pill ${statusClass(ticket.Status)}">${escapeHtml(ticket.Status || "Blank")}</span>
         <span class="owner-chip">
           <span class="owner-avatar">${escapeHtml(ownerInitials(ticket.Owner))}</span>
-          <span class="owner-chip-name">${escapeHtml(ticket.Owner || "No owner")}</span>
+          <span class="owner-chip-name">${escapeHtml(formatTicketAssignees(ticket) || "No owner")}</span>
         </span>
         ${editHtml}
         ${attachHtml}
@@ -12715,7 +12972,7 @@ function buildMyFocusEntry(key, ticket) {
 function pickCreatedTicketsForMyFocus(tickets) {
   const user = typeof Auth !== "undefined" ? Auth.currentUser?.() : null;
   const names = [user?.name, user?.username].map((value) => cleanText(value).toLowerCase()).filter(Boolean);
-  const own = tickets.filter((ticket) => names.includes(cleanText(ticket.Owner).toLowerCase()));
+  const own = tickets.filter((ticket) => getTicketAssignees(ticket).some((owner) => names.includes(cleanText(owner).toLowerCase())));
   return own.length ? own : tickets;
 }
 
@@ -13339,7 +13596,7 @@ function renderTicketTable(tickets, options = {}) {
         <td class="ticket-col-sno">${serialLabel}</td>
         <td class="task-col">${canEdit ? "" : myFocusButtonHtml(focusKey, { inline: true })}${taskCell}</td>
         <td class="ticket-col-compact ticket-col-priority"><span class="priority-pill priority-${normalizePriority(ticket.Priority) === "80" ? "high" : "low"}">${escapeHtml(formatPriorityLabel(ticket.Priority))}</span></td>
-        <td class="ticket-col-compact ticket-col-owner">${escapeHtml(ticket.Owner)}</td>
+        <td class="ticket-col-compact ticket-col-owner">${escapeHtml(formatTicketAssignees(ticket) || ticket.Owner)}</td>
         <td class="ticket-col-compact ticket-col-raised">${escapeHtml(ticket["Raised By"])}</td>
         <td class="ticket-col-compact ticket-col-status"><span class="status-pill ${statusClass(ticket.Status)}">${escapeHtml(ticket.Status || "Blank")}</span></td>
         <td class="ticket-col-compact ticket-col-date">${formatDate(ticket.Milestone) ? escapeHtml(formatDate(ticket.Milestone)) : "—"}</td>
@@ -13406,13 +13663,17 @@ function buildTicketsFromForm(selectedOwners = null, options = {}) {
   const data = new FormData(form);
   const basePayload = applyTicketNotesToPayload(ticketFromFormData(data), ticketNotesEditor);
   const submissionId = cleanText(options.submissionId) || createSubmissionId();
-  return owners.map((owner) => normalizeTicket({
+  const assignees = formatAssignees(owners);
+  const owner = primaryOwnerFromAssignees(owners) || cleanText(owners[0]);
+  if (!owner) return [];
+  return [normalizeTicket({
     ...basePayload,
-    Owner: cleanText(owner),
+    Owner: owner,
+    Assignees: assignees || owner,
     ticketId: createTicketId(),
     submissionId,
     lastUpdated: new Date().toISOString()
-  }));
+  })];
 }
 
 function ticketsFromForm() {
@@ -13479,7 +13740,10 @@ function renderTickets(options = {}) {
 
   // Lightweight KPI counters — cheap even when dashboard panel is hidden.
   if (totalCount) totalCount.textContent = tickets.length;
-  if (progressCount) progressCount.textContent = tickets.filter((ticket) => ticket.Status === "In progress").length;
+  if (progressCount) progressCount.textContent = tickets.filter((ticket) => {
+    const cls = statusClass(ticket.Status);
+    return cls === "status-progress" || cls === "status-partial";
+  }).length;
   if (pendingCount) pendingCount.textContent = tickets.filter((ticket) => ticket.Status === "Not started").length;
   if (completedCount) completedCount.textContent = completed;
   if (openCount) openCount.textContent = open;
@@ -14611,6 +14875,7 @@ function downloadCsv(tickets = getFilteredDisplayedTickets(), filenameBase = "ta
         if (header === "Priority") value = formatPriorityLabel(ticket.Priority);
         if (header === "Original Owner") value = isTicketOriginalOwnerBhanu(ticket) ? "Bhanu" : "";
         if (header === "Company") value = getTicketCompany(ticket);
+        if (header === "Owner") value = formatTicketAssignees(ticket) || ticket.Owner;
         if (header === "Parent Sheet Row") value = ticket.parentSheetRow || "";
         return `"${String(value ?? "").replaceAll('"', '""')}"`;
       })
@@ -14659,13 +14924,16 @@ form?.addEventListener("submit", async (event) => {
   // identity instead of pushing more clones. Match by submissionId stamped on first attempt.
   const existingPending = readTickets().filter((ticket) =>
     !Number(ticket.sheetRow)
-    && selectedOwners.some((owner) => ticketIdentityKey(ticket) === ticketIdentityKey({ Task: String(new FormData(form).get("Task") || ""), Owner: owner }))
+    && ticketIdentityKey(ticket) === ticketIdentityKey({
+      Task: String(new FormData(form).get("Task") || ""),
+      Owner: primaryOwnerFromAssignees(selectedOwners)
+    })
     && Number(ticket.pendingSheetSync) > 0
   );
 
   let ticketsToCreate;
   const formIntentTickets = buildTicketsFromForm(selectedOwners, { submissionId });
-  if (existingPending.length && existingPending.length === selectedOwners.length) {
+  if (existingPending.length && existingPending.length === formIntentTickets.length) {
     ticketsToCreate = existingPending.map((ticket) => normalizeTicket({
       ...ticket,
       submissionId: ticket.submissionId || submissionId,
@@ -14724,7 +14992,7 @@ form?.addEventListener("submit", async (event) => {
   startTicketSubmitProgress("Saving tickets locally...");
   await yieldToUi();
 
-  if (!(existingPending.length && existingPending.length === selectedOwners.length)) {
+  if (!(existingPending.length && existingPending.length === formIntentTickets.length)) {
     const tickets = readTickets();
     ticketsToCreate.forEach((ticket) => {
       const already = tickets.some((entry) => ticketStableId(entry) === ticketStableId(ticket)
@@ -14806,7 +15074,9 @@ ticketEditForm?.addEventListener("submit", async (event) => {
   }
 
   const updatedTicket = ticketFromEditForm();
-  if (!isOwnerVisibleToCurrentUser(updatedTicket.Owner)) {
+  const editAssignees = getTicketAssignees(updatedTicket);
+  const previousAssignees = new Set(getTicketAssignees(activeEditTicket || {}).map((name) => name.toLowerCase()));
+  if (!editAssignees.length || editAssignees.some((name) => !isOwnerVisibleToCurrentUser(name) && !previousAssignees.has(name.toLowerCase()))) {
     alert("You can only assign tickets to yourself and team members who report to you.");
     return;
   }

@@ -145,11 +145,14 @@ const COLUMN_ALIASES = {
   recurrenceNext: ["recurrence next", "recurrencenext", "next recurrence", "recurrence due"],
   recurrenceParentId: ["recurrence parent id", "recurrenceparentid", "recurrence template id", "recurring parent id"],
   outsideHours: ["outside hours", "outside office hours", "outsidehours", "after hours"],
-  company: ["company"]
+  company: ["company"],
+  assignees: ["assignees", "assignee", "assigned to", "assignedto"]
 };
 
 const COMPANY_HEADER_ = "Company";
+const ASSIGNEES_HEADER_ = "Assignees";
 const TICKET_COMPANIES_ = ["TWP", "FIL", "FAL", "BDL", "TMM"];
+const JUNIOR_COMPLETE_ERROR_ = "Junior assignees can update progress only. A senior assignee must mark this task Completed.";
 
 const SOFT_DELETED_STATUS_ = "Deleted";
 const TICKET_ID_HEADER_ = "Ticket ID";
@@ -1360,8 +1363,40 @@ function getTicketFieldValues_(data) {
       || ""
     ).trim(),
     outsideHours: normalizeOutsideHoursFlag_(data["Outside Hours"] || data.outsideHours || ""),
-    company: normalizeCompany_(data.Company || data.company || "")
+    company: normalizeCompany_(data.Company || data.company || ""),
+    assignees: normalizeAssigneesValue_(
+      data.Assignees || data.assignees || data.Owner || data.owner || ""
+    )
   };
+}
+
+function parseAssignees_(value) {
+  var text = String(value || "").trim();
+  if (!text) return [];
+  var parts = text.split(/[,;|/]+/);
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < parts.length; i++) {
+    var name = String(parts[i] || "").trim();
+    if (!name) continue;
+    var key = name.toLowerCase();
+    if (seen[key]) continue;
+    seen[key] = true;
+    out.push(name);
+  }
+  return out;
+}
+
+function normalizeAssigneesValue_(value) {
+  return parseAssignees_(value).join(", ");
+}
+
+function ticketAssignees_(ticket) {
+  if (!ticket) return [];
+  var fromField = parseAssignees_(ticket.Assignees || ticket.assignees || "");
+  if (fromField.length) return fromField;
+  var owner = String(ticket.Owner || ticket.owner || "").trim();
+  return owner ? [owner] : [];
 }
 
 function normalizeCompany_(value) {
@@ -1439,7 +1474,8 @@ function applyTicketFieldsToRow_(row, columnMap, fields) {
     recurrenceNext: fields.recurrenceNext || "",
     recurrenceParentId: fields.recurrenceParentId || "",
     outsideHours: fields.outsideHours || "",
-    company: fields.company || ""
+    company: fields.company || "",
+    assignees: fields.assignees || fields.owner || ""
   };
 
   let requiredLength = row.length;
@@ -1467,6 +1503,13 @@ function writeOwnerCell_(sheet, sheetRow, columnMap, ownerValue) {
   const ownerIndex = resolveColumnIndex_(columnMap, "owner");
   if (ownerIndex < 0) return;
   sheet.getRange(sheetRow, ownerIndex + 1).setValue(owner);
+}
+
+function writeAssigneesCell_(sheet, sheetRow, columnMap, assigneesValue, ownerValue) {
+  const assigneesIndex = resolveColumnIndex_(columnMap, "assignees");
+  if (assigneesIndex < 0) return;
+  const assignees = normalizeAssigneesValue_(assigneesValue || ownerValue || "");
+  sheet.getRange(sheetRow, assigneesIndex + 1).setValue(assignees);
 }
 
 function invalidateTasksHeaderCache_() {
@@ -1621,6 +1664,11 @@ function ensureTasksColumns_(sheet) {
   const mapAfterOutsideHours = buildColumnMap_(headers);
   if (mapAfterOutsideHours.company < 0) {
     headers.push(COMPANY_HEADER_);
+    changed = true;
+  }
+  const mapAfterCompany = buildColumnMap_(headers);
+  if (mapAfterCompany.assignees < 0) {
+    headers.push(ASSIGNEES_HEADER_);
     changed = true;
   }
 
@@ -1810,6 +1858,7 @@ function actorMatchesUserMaster_(actorName, actorEmail, userEntry) {
 
 function prepareTicketSave_(data, oldTicket) {
   assertCompletedHasEndDate_(data);
+  assertJuniorCannotComplete_(data, oldTicket);
   const enriched = enrichTicketNotesWithDriveAttachments_(data);
   const fields = getTicketFieldValues_(enriched);
   const owner = fields.owner || (oldTicket && oldTicket.Owner) || "";
@@ -1914,6 +1963,7 @@ function scopeTicketUpdateToChangedFields_(data, oldTicket, existingRow, notesIn
     wanted[String(changed[i] || "").trim()] = true;
   }
   if (wanted.Remarks) wanted.Notes = true;
+  if (wanted.Owner) wanted.Assignees = true;
 
   var scoped = Object.assign({}, data);
   var keepSheetValue = function(field, value) {
@@ -1931,6 +1981,7 @@ function scopeTicketUpdateToChangedFields_(data, oldTicket, existingRow, notesIn
   keepSheetValue("Bhanu List", oldTicket["Bhanu List"] || "");
   keepSheetValue("Outside Hours", oldTicket["Outside Hours"] || "");
   keepSheetValue("Company", oldTicket.Company || "");
+  keepSheetValue("Assignees", oldTicket.Assignees || oldTicket.Owner || "");
   keepSheetValue("parentSheetRow", oldTicket.parentSheetRow || "");
   keepSheetValue("Recurrence", oldTicket.Recurrence || "");
   keepSheetValue("RecurrenceNext", oldTicket.RecurrenceNext || "");
@@ -1962,7 +2013,8 @@ function writeTicketToSheetRow_(sheet, sheetRow, data) {
     resolveColumnIndex_(columnMap, "recurrenceNext") + 1,
     resolveColumnIndex_(columnMap, "recurrenceParentId") + 1,
     resolveColumnIndex_(columnMap, "outsideHours") + 1,
-    resolveColumnIndex_(columnMap, "company") + 1
+    resolveColumnIndex_(columnMap, "company") + 1,
+    resolveColumnIndex_(columnMap, "assignees") + 1
   );
   const existingRow = sheet.getRange(sheetRow, 1, 1, lastColumn).getValues()[0].slice();
   const oldTicket = rowToTicket_(existingRow, columnMap, sheetRow);
@@ -2362,6 +2414,7 @@ function appendTicket_(data) {
   sheet.appendRow(row);
   const sheetRow = sheet.getLastRow();
   writeOwnerCell_(sheet, sheetRow, columnMap, fields.owner);
+  writeAssigneesCell_(sheet, sheetRow, columnMap, fields.assignees, fields.owner);
   rememberRecentTicketCreate_(fields.ticketId || data.ticketId, sheetRow);
 
   // Trust the appended row — skip a post-write getValues on the create path.
@@ -3255,6 +3308,9 @@ function rowToTicket_(row, columnMap, sheetRow) {
     RecurrenceParentId: recurrenceParentId,
     "Outside Hours": normalizeOutsideHoursFlag_(readCell_(row, columnMap.outsideHours, -1) || ""),
     Company: normalizeCompany_(readCell_(row, columnMap.company, -1) || ""),
+    Assignees: normalizeAssigneesValue_(
+      readCell_(row, columnMap.assignees, -1) || readCell_(row, columnMap.owner, 2) || ""
+    ),
     sheetRow: sheetRow
   };
 }
@@ -4470,6 +4526,96 @@ function namesMatchUserMaster_(a, b) {
   return leftFirst === right || rightFirst === left
     || left.indexOf(right + " ") === 0
     || right.indexOf(left + " ") === 0;
+}
+
+function actorIsAdminLevel_(actorName, actorEmail) {
+  var name = String(actorName || "").trim().toLowerCase();
+  var email = String(actorEmail || "").trim().toLowerCase();
+  if (name === "admin" || name === "suraj" || name.indexOf("suraj ") === 0) return true;
+  if (email === "admin@tarmal.com" || email === "admin@tarmalsteel.com" || email === "sap@tarmalsteel.com") return true;
+  if (email.indexOf("suraj") === 0) return true;
+  try {
+    var users = readUsersCached_();
+    for (var i = 0; i < users.length; i++) {
+      var user = users[i] || {};
+      var uname = String(user.name || "").trim().toLowerCase();
+      var uuser = String(user.username || "").trim().toLowerCase();
+      var uemail = String(user.email || "").trim().toLowerCase();
+      var match = (email && uemail && email === uemail)
+        || (name && (uname === name || uuser === name));
+      if (match && user.rights && user.rights.manageUsers) return true;
+    }
+  } catch (error) {
+    Logger.log(error);
+  }
+  return false;
+}
+
+function hierarchyEntryForActor_(actorName, actorEmail, maps) {
+  maps = maps || readUserMasterMaps_();
+  var email = String(actorEmail || "").trim().toLowerCase();
+  if (email) {
+    for (var i = 0; i < maps.entries.length; i++) {
+      var entryEmail = String(maps.entries[i].email || "").trim().toLowerCase();
+      if (entryEmail && entryEmail === email) return maps.entries[i];
+    }
+  }
+  return findUserMasterEntry_(actorName, maps);
+}
+
+function isUserMasterAncestor_(seniorName, juniorName, maps) {
+  maps = maps || readUserMasterMaps_();
+  var senior = String(seniorName || "").trim();
+  var junior = String(juniorName || "").trim();
+  if (!senior || !junior) return false;
+  if (namesMatchUserMaster_(senior, junior)) return false;
+  var walker = findUserMasterEntry_(junior, maps);
+  var guard = 0;
+  while (walker && guard < 20) {
+    guard += 1;
+    var managerName = String(walker.manager || "").trim();
+    if (!managerName) return false;
+    if (namesMatchUserMaster_(managerName, senior)) return true;
+    walker = findUserMasterEntry_(managerName, maps);
+  }
+  return false;
+}
+
+function actorIsJuniorOnTicket_(actorName, actorEmail, ticket, maps) {
+  if (actorIsAdminLevel_(actorName, actorEmail)) return false;
+  var assignees = ticketAssignees_(ticket);
+  if (assignees.length < 2) return false;
+  if (!String(actorName || "").trim() && !String(actorEmail || "").trim()) return false;
+  maps = maps || readUserMasterMaps_();
+  var actorEntry = hierarchyEntryForActor_(actorName, actorEmail, maps);
+  var actorUser = actorEntry ? actorEntry.user : String(actorName || "").trim();
+  if (!actorUser) return false;
+  for (var i = 0; i < assignees.length; i++) {
+    var other = assignees[i];
+    if (namesMatchUserMaster_(other, actorUser)) continue;
+    if (isUserMasterAncestor_(other, actorUser, maps)) return true;
+  }
+  return false;
+}
+
+function juniorCannotCompleteError_(data, oldTicket) {
+  var status = data && (data.Status || data.status);
+  if (!isCompletedStatus(status)) return "";
+  var ticket = {
+    Owner: (data && (data.Owner || data.owner)) || (oldTicket && oldTicket.Owner) || "",
+    Assignees: (data && (data.Assignees || data.assignees))
+      || (oldTicket && (oldTicket.Assignees || oldTicket.Owner))
+      || ""
+  };
+  var actorName = resolveActorName_(data || {});
+  var actorEmail = resolveActorEmail_(data || {});
+  if (!actorIsJuniorOnTicket_(actorName, actorEmail, ticket, readUserMasterMaps_())) return "";
+  return JUNIOR_COMPLETE_ERROR_;
+}
+
+function assertJuniorCannotComplete_(data, oldTicket) {
+  var error = juniorCannotCompleteError_(data, oldTicket);
+  if (error) throw new Error(error);
 }
 
 function readUserMasterMaps_() {
@@ -6181,12 +6327,14 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     recurrence: recurrence,
     recurrenceNext: recurrenceNext ? toSheetDate_(recurrenceNext) : "",
     recurrenceParentId: parentId,
-    company: normalizeCompany_(template.Company || template.company || "")
+    company: normalizeCompany_(template.Company || template.company || ""),
+    assignees: normalizeAssigneesValue_(template.Assignees || template.assignees || template.Owner || "")
   };
 
   const lastCol = Math.max(
     sheetInfo.lastColumn,
     resolveColumnIndex_(columnMap, "recurrenceParentId") + 1,
+    resolveColumnIndex_(columnMap, "assignees") + 1,
     COLUMN_FALLBACK_INDICES_.ticketId + 1
   );
   const row = new Array(lastCol).fill("");
@@ -6194,6 +6342,7 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
   sheet.appendRow(row);
   const sheetRow = sheet.getLastRow();
   writeOwnerCell_(sheet, sheetRow, columnMap, fields.owner);
+  writeAssigneesCell_(sheet, sheetRow, columnMap, fields.assignees, fields.owner);
   return {
     sheetRow: sheetRow,
     ticketId: fields.ticketId,
@@ -6203,6 +6352,7 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     Task: fields.task,
     Type: fields.type,
     Owner: fields.owner,
+    Assignees: fields.assignees || fields.owner,
     Status: fields.status,
     "Start date": childStart,
     "End date": childEnd,

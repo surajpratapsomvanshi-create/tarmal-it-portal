@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=276">
+    <link rel="stylesheet" href="./styles.css?v=277">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=31"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=312" defer></script>
+    <script src="./app.js?v=313" defer></script>
     <script src="./assets.js?v=51" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
@@ -1686,15 +1686,16 @@
                 <select name="Status" required>
                   <option selected>Not started</option>
                   <option>In progress</option>
+                  <option>Partial complete</option>
                   <option>Completed</option>
                   <option>Blocked</option>
                 </select>
               </label>
 
               <label class="field owner-form-field">
-                <span>Owner</span>
+                <span>Assignees</span>
                 <div class="multi-select owner-form-select">
-                  <button class="multi-select-trigger" id="ticketFormOwnerTrigger" type="button" aria-expanded="false" title="Select one or more owners — creates a separate ticket per owner">Select owners</button>
+                  <button class="multi-select-trigger" id="ticketFormOwnerTrigger" type="button" aria-expanded="false" title="Select one or more assignees for this ticket">Select assignees</button>
                   <div class="multi-select-panel" id="ticketFormOwnerPanel" hidden></div>
                 </div>
               </label>
@@ -1703,7 +1704,8 @@
                 <input name="Raised By" required placeholder="Requester name" list="raisedBySuggestions" autocomplete="off">
               </label>
 
-              <p class="ticket-form-grid-note field-span-all">Select one or more owners — a separate ticket is created for each person.</p>
+              <p class="ticket-form-grid-note field-span-all">Select one or more assignees — one ticket is shared by everyone selected. Junior assignees can mark Partial complete; a senior assignee must mark Completed.</p>
+              <p class="ticket-approval-note field-span-all" id="ticketCreateJuniorNote" hidden></p>
 
               <label class="field">
                 <span>Type</span>
@@ -1874,6 +1876,7 @@
             <button class="text-button ticket-parent-link" id="ticketEditParentLink" type="button"></button>
           </div>
           <p class="ticket-approval-note" id="ticketEditApprovalNote" hidden></p>
+          <p class="ticket-approval-note" id="ticketEditJuniorNote" hidden></p>
 
           <div class="ticket-form-block">
             <p class="ticket-form-block-title">Task Details</p>
@@ -1898,18 +1901,19 @@
                 <select name="Status" required>
                   <option>Not started</option>
                   <option>In progress</option>
+                  <option>Partial complete</option>
                   <option>Completed</option>
                   <option>Blocked</option>
                 </select>
               </label>
 
-              <label class="field">
-                <span>Owner</span>
-                <select name="Owner" required>
-                  <option>Suraj</option>
-                  <option>Sushil</option>
-                  <option>Dishon</option>
-                </select>
+              <label class="field owner-form-field">
+                <span>Assignees</span>
+                <input type="hidden" name="Owner" required>
+                <div class="multi-select owner-form-select">
+                  <button class="multi-select-trigger" id="ticketEditOwnerTrigger" type="button" aria-expanded="false" title="Select one or more assignees for this ticket">Select assignees</button>
+                  <div class="multi-select-panel" id="ticketEditOwnerPanel" hidden></div>
+                </div>
               </label>
               <label class="field">
                 <span>Raised By</span>

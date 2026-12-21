@@ -601,6 +601,96 @@ function namesMatchUserMaster_(a, b) {
     || right.indexOf(left + " ") === 0;
 }
 
+function actorIsAdminLevel_(actorName, actorEmail) {
+  var name = String(actorName || "").trim().toLowerCase();
+  var email = String(actorEmail || "").trim().toLowerCase();
+  if (name === "admin" || name === "suraj" || name.indexOf("suraj ") === 0) return true;
+  if (email === "admin@tarmal.com" || email === "admin@tarmalsteel.com" || email === "sap@tarmalsteel.com") return true;
+  if (email.indexOf("suraj") === 0) return true;
+  try {
+    var users = readUsersCached_();
+    for (var i = 0; i < users.length; i++) {
+      var user = users[i] || {};
+      var uname = String(user.name || "").trim().toLowerCase();
+      var uuser = String(user.username || "").trim().toLowerCase();
+      var uemail = String(user.email || "").trim().toLowerCase();
+      var match = (email && uemail && email === uemail)
+        || (name && (uname === name || uuser === name));
+      if (match && user.rights && user.rights.manageUsers) return true;
+    }
+  } catch (error) {
+    Logger.log(error);
+  }
+  return false;
+}
+
+function hierarchyEntryForActor_(actorName, actorEmail, maps) {
+  maps = maps || readUserMasterMaps_();
+  var email = String(actorEmail || "").trim().toLowerCase();
+  if (email) {
+    for (var i = 0; i < maps.entries.length; i++) {
+      var entryEmail = String(maps.entries[i].email || "").trim().toLowerCase();
+      if (entryEmail && entryEmail === email) return maps.entries[i];
+    }
+  }
+  return findUserMasterEntry_(actorName, maps);
+}
+
+function isUserMasterAncestor_(seniorName, juniorName, maps) {
+  maps = maps || readUserMasterMaps_();
+  var senior = String(seniorName || "").trim();
+  var junior = String(juniorName || "").trim();
+  if (!senior || !junior) return false;
+  if (namesMatchUserMaster_(senior, junior)) return false;
+  var walker = findUserMasterEntry_(junior, maps);
+  var guard = 0;
+  while (walker && guard < 20) {
+    guard += 1;
+    var managerName = String(walker.manager || "").trim();
+    if (!managerName) return false;
+    if (namesMatchUserMaster_(managerName, senior)) return true;
+    walker = findUserMasterEntry_(managerName, maps);
+  }
+  return false;
+}
+
+function actorIsJuniorOnTicket_(actorName, actorEmail, ticket, maps) {
+  if (actorIsAdminLevel_(actorName, actorEmail)) return false;
+  var assignees = ticketAssignees_(ticket);
+  if (assignees.length < 2) return false;
+  if (!String(actorName || "").trim() && !String(actorEmail || "").trim()) return false;
+  maps = maps || readUserMasterMaps_();
+  var actorEntry = hierarchyEntryForActor_(actorName, actorEmail, maps);
+  var actorUser = actorEntry ? actorEntry.user : String(actorName || "").trim();
+  if (!actorUser) return false;
+  for (var i = 0; i < assignees.length; i++) {
+    var other = assignees[i];
+    if (namesMatchUserMaster_(other, actorUser)) continue;
+    if (isUserMasterAncestor_(other, actorUser, maps)) return true;
+  }
+  return false;
+}
+
+function juniorCannotCompleteError_(data, oldTicket) {
+  var status = data && (data.Status || data.status);
+  if (!isCompletedStatus(status)) return "";
+  var ticket = {
+    Owner: (data && (data.Owner || data.owner)) || (oldTicket && oldTicket.Owner) || "",
+    Assignees: (data && (data.Assignees || data.assignees))
+      || (oldTicket && (oldTicket.Assignees || oldTicket.Owner))
+      || ""
+  };
+  var actorName = resolveActorName_(data || {});
+  var actorEmail = resolveActorEmail_(data || {});
+  if (!actorIsJuniorOnTicket_(actorName, actorEmail, ticket, readUserMasterMaps_())) return "";
+  return JUNIOR_COMPLETE_ERROR_;
+}
+
+function assertJuniorCannotComplete_(data, oldTicket) {
+  var error = juniorCannotCompleteError_(data, oldTicket);
+  if (error) throw new Error(error);
+}
+
 function readUserMasterMaps_() {
   const entries = readUserMaster_();
   const byUser = {};
@@ -2310,12 +2400,14 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     recurrence: recurrence,
     recurrenceNext: recurrenceNext ? toSheetDate_(recurrenceNext) : "",
     recurrenceParentId: parentId,
-    company: normalizeCompany_(template.Company || template.company || "")
+    company: normalizeCompany_(template.Company || template.company || ""),
+    assignees: normalizeAssigneesValue_(template.Assignees || template.assignees || template.Owner || "")
   };
 
   const lastCol = Math.max(
     sheetInfo.lastColumn,
     resolveColumnIndex_(columnMap, "recurrenceParentId") + 1,
+    resolveColumnIndex_(columnMap, "assignees") + 1,
     COLUMN_FALLBACK_INDICES_.ticketId + 1
   );
   const row = new Array(lastCol).fill("");
@@ -2323,6 +2415,7 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
   sheet.appendRow(row);
   const sheetRow = sheet.getLastRow();
   writeOwnerCell_(sheet, sheetRow, columnMap, fields.owner);
+  writeAssigneesCell_(sheet, sheetRow, columnMap, fields.assignees, fields.owner);
   return {
     sheetRow: sheetRow,
     ticketId: fields.ticketId,
@@ -2332,6 +2425,7 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     Task: fields.task,
     Type: fields.type,
     Owner: fields.owner,
+    Assignees: fields.assignees || fields.owner,
     Status: fields.status,
     "Start date": childStart,
     "End date": childEnd,
