@@ -2090,6 +2090,13 @@ function writeTicketToSheetRow_(sheet, sheetRow, data) {
       Logger.log("clearOtherSeriesRecurrenceHeads_ failed: " + clearError);
     }
   }
+  if (!isCompletedStatus(oldStatus) && isCompletedStatus(savedTicket.Status)) {
+    try {
+      collapseOpenSeriesTwinsAfterComplete_(sheet, columnMap, savedTicket);
+    } catch (collapseError) {
+      Logger.log("collapseOpenSeriesTwinsAfterComplete_ failed: " + collapseError);
+    }
+  }
   const expectedMilestone = formatTicketFieldDate_(fields.milestone) || formatTicketFieldDate_(data.Milestone);
   const expectedStart = formatTicketFieldDate_(fields.startDate);
   const expectedEnd = formatTicketFieldDate_(fields.endDate);

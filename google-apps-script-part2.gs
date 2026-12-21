@@ -1778,6 +1778,7 @@ function dedupeDuplicateOpenOccurrences_(sheet, columnMap, tickets) {
   removed += dedupeSeriesSameDayOpenTwins_(sheet, columnMap, tickets);
   removed += dedupeBlankRecurrenceOpenTwins_(sheet, columnMap, tickets);
   removed += dedupeSameTicketIdOpenRows_(sheet, columnMap, tickets);
+  removed += dedupeOlderOpenSeriesCopies_(sheet, columnMap, tickets);
   return removed;
 }
 
@@ -1916,6 +1917,193 @@ function dedupeSameTicketIdOpenRows_(sheet, columnMap, tickets) {
       }
     }
     removed += softDeleteOpenTwinMembers_(sheet, columnMap, members, keeper);
+  }
+  return removed;
+}
+
+function lookupSeriesPriority_(tickets, template) {
+  const existing = String(template && template.Priority || "").trim();
+  if (existing) return existing;
+  const byId = buildTicketIdMap_(tickets);
+  const templateId = String(template && template.ticketId || "").trim();
+  const rootId = resolveRecurringSeriesRootId_(template, byId) || templateId;
+  const taskKey = normalizeLooseIdentity_(template && template.Task);
+  const ownerKey = normalizeLooseIdentity_(template && template.Owner);
+  let found = "";
+  let foundRow = 0;
+  for (let i = 0; i < (tickets || []).length; i++) {
+    const ticket = tickets[i];
+    if (!ticket || isSoftDeletedStatus_(ticket.Status)) continue;
+    const priority = String(ticket.Priority || "").trim();
+    if (!priority) continue;
+    const sameSeries = ticketInRecurringSeries_(ticket, rootId, templateId, byId);
+    const sameLoose = normalizeLooseIdentity_(ticket.Task) === taskKey
+      && normalizeLooseIdentity_(ticket.Owner) === ownerKey;
+    if (!sameSeries && !sameLoose) continue;
+    const row = Number(ticket.sheetRow) || 0;
+    if (!found || row >= foundRow) {
+      found = priority;
+      foundRow = row;
+    }
+  }
+  return found;
+}
+
+function writeTicketPriorityIfEmpty_(sheet, columnMap, ticket, priority) {
+  const value = String(priority || "").trim();
+  if (!ticket || !ticket.sheetRow || !value) return;
+  if (String(ticket.Priority || "").trim()) return;
+  const priorityIndex = resolveColumnIndex_(columnMap, "priority");
+  if (priorityIndex < 0) return;
+  sheet.getRange(ticket.sheetRow, priorityIndex + 1).setValue(value);
+  ticket.Priority = value;
+}
+
+/**
+ * Any still-open member of this recurring series, including leftovers whose
+ * Start date rolled off while Milestone stayed current.
+ */
+function findOpenSeriesOccurrence_(tickets, template) {
+  if (!template) return null;
+  const byId = buildTicketIdMap_(tickets);
+  const templateId = String(template.ticketId || "").trim();
+  const seriesRootId = resolveRecurringSeriesRootId_(template, byId) || templateId;
+  const taskKey = normalizeLooseIdentity_(template.Task);
+  const ownerKey = normalizeLooseIdentity_(template.Owner);
+  let match = null;
+  for (let i = 0; i < (tickets || []).length; i++) {
+    const ticket = tickets[i];
+    if (!isOpenOccurrenceCandidate_(ticket)) continue;
+    const sameSeries = ticketInRecurringSeries_(ticket, seriesRootId, templateId, byId);
+    const parentId = String(ticket.RecurrenceParentId || "").trim();
+    const sameLoose = taskKey
+      && normalizeLooseIdentity_(ticket.Task) === taskKey
+      && normalizeLooseIdentity_(ticket.Owner) === ownerKey
+      && (ticketHasRecurrenceValue_(ticket) || parentId);
+    if (!sameSeries && !sameLoose) continue;
+    if (!match || compareRecurringOccurrenceNewestFirst_(ticket, match) < 0) {
+      match = ticket;
+    }
+  }
+  return match;
+}
+
+function carryForwardOpenSeriesOccurrence_(sheet, columnMap, ticket, periodKey, tickets) {
+  if (!ticket || !ticket.sheetRow) return ticket;
+  const day = calendarDayKey_(periodKey) || todaySheetDateKey_();
+  const currentStart = calendarDayKey_(ticket["Start date"]);
+  const currentMilestone = calendarDayKey_(ticket.Milestone);
+  if (currentStart !== day) {
+    const startIndex = resolveColumnIndex_(columnMap, "startDate");
+    if (startIndex >= 0) {
+      sheet.getRange(ticket.sheetRow, startIndex + 1).setValue(toSheetDate_(day));
+    }
+    ticket["Start date"] = day;
+  }
+  if (currentMilestone !== day) {
+    const milestoneIndex = resolveColumnIndex_(columnMap, "milestone");
+    if (milestoneIndex >= 0) {
+      sheet.getRange(ticket.sheetRow, milestoneIndex + 1).setValue(toSheetDate_(day));
+    }
+    ticket.Milestone = day;
+  }
+  writeTicketPriorityIfEmpty_(sheet, columnMap, ticket, lookupSeriesPriority_(tickets, ticket));
+  return ticket;
+}
+
+/**
+ * One open occurrence per recurring series. Older leftovers are soft-deleted
+ * so Tickets cannot show High/Low twins with the same Milestone.
+ */
+function dedupeOlderOpenSeriesCopies_(sheet, columnMap, tickets) {
+  const byId = buildTicketIdMap_(tickets);
+  const groups = {};
+  for (let i = 0; i < (tickets || []).length; i++) {
+    const ticket = tickets[i];
+    if (!isOpenOccurrenceCandidate_(ticket)) continue;
+    const hasRecurrence = ticketHasRecurrenceValue_(ticket);
+    const parentId = String(ticket.RecurrenceParentId || "").trim();
+    const taskKey = normalizeLooseIdentity_(ticket.Task);
+    const ownerKey = normalizeLooseIdentity_(ticket.Owner);
+    const seriesRecurrence = lookupSeriesRecurrence_(tickets, taskKey, ownerKey);
+    if (!hasRecurrence && !parentId && !seriesRecurrence) continue;
+    const rootId = resolveRecurringSeriesRootId_(ticket, byId)
+      || String(ticket.ticketId || "").trim();
+    const key = (rootId && (hasRecurrence || parentId))
+      ? ("id:" + rootId)
+      : ("loose:" + taskKey + "\n" + ownerKey);
+    if (!taskKey || !key || key === "id:" || key === "loose:\n") continue;
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(ticket);
+  }
+
+  let removed = 0;
+  const keys = Object.keys(groups);
+  for (let g = 0; g < keys.length; g++) {
+    const members = groups[keys[g]];
+    if (!members || members.length < 2) continue;
+    const keeper = pickOpenTwinKeeper_(members);
+    if (!keeper) continue;
+    writeTicketPriorityIfEmpty_(sheet, columnMap, keeper, lookupSeriesPriority_(tickets, keeper));
+    removed += softDeleteOpenTwinMembers_(sheet, columnMap, members, keeper);
+  }
+  return removed;
+}
+
+/**
+ * Completing one series copy soft-deletes other open copies. Recurrence is
+ * copied onto the completed head so the next scheduled occurrence still spawns.
+ */
+function collapseOpenSeriesTwinsAfterComplete_(sheet, columnMap, completedTicket) {
+  if (!sheet || !completedTicket) return 0;
+  const sheetInfo = getTasksSheetHeaders_(sheet);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+  const values = sheet.getRange(2, 1, lastRow, sheetInfo.lastColumn).getValues();
+  const tickets = [];
+  for (let i = 0; i < values.length; i++) {
+    tickets.push(rowToTicket_(values[i], columnMap, i + 2));
+  }
+
+  const byId = buildTicketIdMap_(tickets);
+  const completedId = String(completedTicket.ticketId || "").trim();
+  const seriesRootId = resolveRecurringSeriesRootId_(completedTicket, byId) || completedId;
+  const taskKey = normalizeLooseIdentity_(completedTicket.Task);
+  const ownerKey = normalizeLooseIdentity_(completedTicket.Owner);
+  const seriesLinked = ticketHasRecurrenceValue_(completedTicket)
+    || String(completedTicket.RecurrenceParentId || "").trim()
+    || lookupSeriesRecurrence_(tickets, taskKey, ownerKey);
+  if (!seriesLinked) return 0;
+
+  let recurrenceValue = normalizeRecurrenceValue_(completedTicket.Recurrence || completedTicket.recurrence || "");
+  let recurrenceNext = sheetDateKey_(completedTicket.RecurrenceNext);
+  let removed = 0;
+  for (let i = 0; i < tickets.length; i++) {
+    const ticket = tickets[i];
+    if (!isOpenOccurrenceCandidate_(ticket)) continue;
+    if (completedId && String(ticket.ticketId || "").trim() === completedId) continue;
+    if (Number(ticket.sheetRow) && Number(ticket.sheetRow) === Number(completedTicket.sheetRow)) continue;
+    const sameSeries = ticketInRecurringSeries_(ticket, seriesRootId, completedId, byId);
+    const sameLoose = normalizeLooseIdentity_(ticket.Task) === taskKey
+      && normalizeLooseIdentity_(ticket.Owner) === ownerKey
+      && (ticketHasRecurrenceValue_(ticket) || String(ticket.RecurrenceParentId || "").trim());
+    if (!sameSeries && !sameLoose) continue;
+    if (!recurrenceValue && ticketHasRecurrenceValue_(ticket)) {
+      recurrenceValue = normalizeRecurrenceValue_(ticket.Recurrence || ticket.recurrence || "");
+      recurrenceNext = sheetDateKey_(ticket.RecurrenceNext);
+    }
+    writeTicketPriorityIfEmpty_(sheet, columnMap, completedTicket, ticket.Priority);
+    if (softDeleteDuplicateOccurrence_(sheet, columnMap, ticket)) removed += 1;
+  }
+
+  if (recurrenceValue && !ticketHasRecurrenceValue_(completedTicket)) {
+    if (!recurrenceNext) {
+      recurrenceNext = advanceRecurrenceDateKey_(
+        calendarDayKey_(completedTicket["Start date"]) || todaySheetDateKey_(),
+        recurrenceValue
+      );
+    }
+    writeTicketRecurrenceFields_(sheet, columnMap, completedTicket, recurrenceValue, recurrenceNext);
   }
   return removed;
 }
@@ -2107,7 +2295,7 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
   const parentId = String(seriesRootId || template.ticketId || "").trim();
   const fields = {
     task: template.Task || "",
-    priority: template.Priority || "",
+    priority: template.Priority || lookupSeriesPriority_([template], template) || "",
     owner: String(template.Owner || "").trim(),
     raisedBy: template["Raised By"] || "",
     status: "Not started",
@@ -2258,7 +2446,8 @@ function processRecurringTickets() {
         }
 
         const existingChild = findRecurringChildForPeriod_(tickets, active, nextKey)
-          || findOpenOccurrenceByTaskAndStart_(tickets, active, nextKey);
+          || findOpenOccurrenceByTaskAndStart_(tickets, active, nextKey)
+          || findOpenSeriesOccurrence_(tickets, active);
         const parentId = seriesRootId;
 
         if (!existingChild && periodAlreadyReserved_(reservedPeriods, active, nextKey, seriesRootId)) {
@@ -2269,7 +2458,15 @@ function processRecurringTickets() {
         }
         rememberReservedPeriod_(reservedPeriods, active, nextKey, seriesRootId);
 
+        if (existingChild && isOpenOccurrenceCandidate_(existingChild)
+          && !ticketMatchesOccurrenceDay_(existingChild, nextKey)) {
+          carryForwardOpenSeriesOccurrence_(sheet, columnMap, existingChild, nextKey, tickets);
+        }
+
         if (!existingChild) {
+          if (!String(active.Priority || "").trim()) {
+            active.Priority = lookupSeriesPriority_(tickets, active);
+          }
           const child = appendRecurringInstanceRow_(
             sheet,
             columnMap,
