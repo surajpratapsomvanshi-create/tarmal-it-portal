@@ -1,10 +1,11 @@
 const Assets = {
   LOCAL_KEY: "tarmal-it-assets",
   DELETED_KEY: "tarmal-deleted-assets",
+  KNOWN_REMOTE_KEY: "tarmal-it-assets-known-remote",
   // Keep a delete marker after the sheet looks clean so a refresh that started
   // before the delete cannot write the asset back.
-  DELETED_MAX_MS: 1000 * 60 * 60 * 24 * 7,
-  TOMBSTONE_MIN_KEEP_MS: 1000 * 60 * 60 * 24 * 7,
+  DELETED_MAX_MS: 1000 * 60 * 60 * 24 * 90,
+  TOMBSTONE_MIN_KEEP_MS: 1000 * 60 * 60 * 24 * 90,
   PROVIDERS: ["Airtel", "Safaricom"],
   TYPES: ["Laptop", "Server", "Monitor", "License", "Phone", "Desktop", "Other"],
   STATUSES: ["In use", "In store", "Under repair", "Returned", "Retired"],
@@ -17,7 +18,7 @@ const Assets = {
     try {
       return JSON.parse(saved)
         .map((asset) => this.normalize(asset))
-        .filter((asset) => asset.id && !this.isDeleted(asset.id));
+        .filter((asset) => asset.id && !this.isDeleted(asset));
     } catch {
       return [];
     }
@@ -26,7 +27,7 @@ const Assets = {
   save(assets) {
     const normalized = assets
       .map((asset) => this.normalize(asset))
-      .filter((asset) => asset.id && !this.isDeleted(asset.id));
+      .filter((asset) => asset.id && !this.isDeleted(asset));
     localStorage.setItem(this.LOCAL_KEY, JSON.stringify(normalized));
     return normalized;
   },
@@ -64,22 +65,63 @@ const Assets = {
       .filter(Boolean);
   },
 
-  isDeleted(assetId) {
-    const id = String(assetId || "").trim();
-    if (!id) return false;
+  deletedIdentity(assetOrId) {
+    if (assetOrId && typeof assetOrId === "object") {
+      return {
+        id: String(assetOrId.id || "").trim(),
+        assetCode: String(assetOrId.assetCode || "").trim()
+      };
+    }
+    return { id: String(assetOrId || "").trim(), assetCode: "" };
+  },
+
+  isDeleted(assetOrId) {
+    const ident = this.deletedIdentity(assetOrId);
+    if (!ident.id) return false;
     const now = Date.now();
     return this.readDeletedEntries().some((entry) => (
-      String(entry.id || "").trim() === id
+      String(entry.id || "").trim() === ident.id
       && now - (entry.at || 0) <= this.DELETED_MAX_MS
     ));
   },
 
-  markDeleted(assetId) {
-    const id = String(assetId || "").trim();
-    if (!id) return;
-    const entries = this.readDeletedEntries().filter((entry) => String(entry.id || "").trim() !== id);
-    entries.push({ id, at: Date.now() });
+  markDeleted(assetOrId) {
+    const ident = this.deletedIdentity(assetOrId);
+    if (!ident.id) return;
+    const entries = this.readDeletedEntries().filter((entry) => String(entry.id || "").trim() !== ident.id);
+    entries.push({ id: ident.id, assetCode: ident.assetCode, at: Date.now() });
     this.writeDeletedEntries(entries);
+  },
+
+  ingestRemoteDeleted(payload) {
+    const ids = Array.isArray(payload && payload.deletedAssetIds) ? payload.deletedAssetIds : [];
+    ids.forEach((id) => this.markDeleted(id));
+  },
+
+  readKnownRemoteIds() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(this.KNOWN_REMOTE_KEY) || "[]");
+      return new Set(
+        (Array.isArray(parsed) ? parsed : [])
+          .map((id) => String(id || "").trim())
+          .filter(Boolean)
+      );
+    } catch {
+      return new Set();
+    }
+  },
+
+  rememberRemoteIds(remoteAssets) {
+    const known = this.readKnownRemoteIds();
+    (remoteAssets || []).forEach((asset) => {
+      const id = String(asset && asset.id || "").trim();
+      if (id) known.add(id);
+    });
+    try {
+      localStorage.setItem(this.KNOWN_REMOTE_KEY, JSON.stringify([...known].slice(-2000)));
+    } catch (error) {
+      console.warn("Could not store known sheet asset ids.", error);
+    }
   },
 
   reconcileDeleted(remoteAssets) {
@@ -205,7 +247,8 @@ const Assets = {
     );
 
     return {
-      id: String(asset.id || ""),
+      id: String(asset.id || "").trim(),
+      pendingSheetSync: Boolean(asset.pendingSheetSync),
       assetCode: String(asset.assetCode || "").trim(),
       employeeId: String(asset.employeeId || "").trim(),
       employeeName: String(asset.employeeName || "").trim(),
@@ -270,22 +313,26 @@ const Assets = {
           return;
         }
 
+        this.ingestRemoteDeleted(payload);
         const remoteAssets = (payload.assets || []).map((asset) => this.normalize(asset));
         this.reconcileDeleted(remoteAssets);
         // Read again after the sheet response. A delete during this request must win
         // over the list that was on screen when the refresh started.
         const localAssets = this.read();
-        const remoteSafe = remoteAssets.filter((asset) => asset.id && !this.isDeleted(asset.id));
+        const remoteSafe = remoteAssets.filter((asset) => asset.id && !this.isDeleted(asset));
+        this.rememberRemoteIds(remoteSafe);
         const merged = this.merge(localAssets, remoteSafe)
-          .filter((asset) => asset.id && !this.isDeleted(asset.id));
+          .filter((asset) => asset.id && !this.isDeleted(asset));
         this.save(merged);
 
-        const sheetStillHasDeleted = remoteAssets.some((asset) => asset.id && this.isDeleted(asset.id));
-        if (canManageAssets() && (sheetStillHasDeleted || !remoteAssets.length || merged.length > remoteSafe.length)) {
+        const sheetStillHasDeleted = remoteAssets.some((asset) => asset.id && this.isDeleted(asset));
+        const pendingLocal = merged.some((asset) => asset.pendingSheetSync);
+        if (canManageAssets() && (sheetStillHasDeleted || pendingLocal || !remoteAssets.length || merged.length > remoteSafe.length)) {
           await this.syncToSheet(merged);
+          this.save(merged.map((asset) => this.normalize({ ...asset, pendingSheetSync: false })));
         }
 
-        resolve(merged);
+        resolve(this.read());
       };
 
       script.onerror = () => {
@@ -293,18 +340,28 @@ const Assets = {
         reject(new Error("Could not load IT assets."));
       };
 
-      script.src = `${url}${separator}resource=assets&callback=${callbackName}`;
+      script.src = `${url}${separator}resource=assets&callback=${callbackName}&_=${Date.now()}`;
       document.body.appendChild(script);
     });
   },
 
   merge(localAssets, remoteAssets) {
     const merged = new Map();
-    remoteAssets.forEach((asset) => merged.set(asset.id, this.normalize(asset)));
+    const remoteList = remoteAssets || [];
+    remoteList.forEach((asset) => {
+      const remote = this.normalize(asset);
+      if (remote.id && !this.isDeleted(remote)) merged.set(remote.id, remote);
+    });
     localAssets.forEach((asset) => {
       const local = this.normalize(asset);
+      if (!local.id || this.isDeleted(local)) return;
       if (!merged.has(local.id)) {
-        merged.set(local.id, local);
+        // Sheet membership wins after a confirmed load. Keep a local-only row
+        // only while it is still waiting to sync, or if the sheet came back empty.
+        const knownRemote = this.readKnownRemoteIds();
+        if (local.pendingSheetSync || !remoteList.length || !knownRemote.has(local.id)) {
+          merged.set(local.id, local);
+        }
         return;
       }
       // Preserve locally held full license keys (sheet only stores last-4).
@@ -335,10 +392,64 @@ const Assets = {
   forSheetSync(asset) {
     const normalized = this.normalize(asset);
     // Never push full license secrets to Google Sheets — last-4 only.
-    return {
+    const sheetAsset = {
       ...normalized,
       licenseKey: ""
     };
+    delete sheetAsset.pendingSheetSync;
+    return sheetAsset;
+  },
+
+  clearPendingSync(assets) {
+    return (assets || []).map((asset) => this.normalize({ ...asset, pendingSheetSync: false }));
+  },
+
+  parseSheetWriteResponse(text) {
+    const raw = String(text ?? "").replace(/^\uFEFF/, "").trim();
+    if (!raw) {
+      throw new Error("Google Sheets did not confirm the asset save.");
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new Error("Google Sheets did not confirm the asset save.");
+    }
+    if (!parsed || parsed.ok === false) {
+      const error = new Error((parsed && parsed.error) || "Asset sync failed.");
+      error.busy = Boolean(parsed && parsed.busy);
+      error.retryAfterMs = Number(parsed && parsed.retryAfterMs) || 2000;
+      throw error;
+    }
+    return parsed;
+  },
+
+  async postAssetAction(body) {
+    const url = Auth.SHEET_WEB_APP_URL;
+    if (!url || !canManageAssets()) return { synced: false };
+
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const response = await fetch(url, {
+          method: "POST",
+          redirect: "follow",
+          headers: {
+            "Content-Type": "text/plain;charset=utf-8"
+          },
+          body: JSON.stringify(body)
+        });
+        const parsed = this.parseSheetWriteResponse(await response.text());
+        this.ingestRemoteDeleted(parsed);
+        return { synced: true, payload: parsed };
+      } catch (error) {
+        lastError = error;
+        const busy = Boolean(error && (error.busy || /busy|lock|temporarily locked/i.test(String(error.message || error))));
+        if (!busy || attempt === 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, Number(error.retryAfterMs) || 2000));
+      }
+    }
+    throw lastError || new Error("Asset sync failed.");
   },
 
   async syncToSheet(assets) {
@@ -346,39 +457,40 @@ const Assets = {
     if (!url || !canManageAssets()) return { synced: false };
 
     const payload = (assets || [])
-      .filter((asset) => asset && asset.id && !this.isDeleted(asset.id))
+      .filter((asset) => asset && asset.id && !this.isDeleted(asset))
       .map((asset) => this.forSheetSync(asset));
-    const response = await fetch(url, {
-      method: "POST",
-      redirect: "follow",
-      headers: {
-        "Content-Type": "text/plain;charset=utf-8"
-      },
-      body: JSON.stringify({
-        action: "syncAssets",
-        assets: payload
-      })
+    return this.postAssetAction({
+      action: "syncAssets",
+      assets: payload,
+      deletedIds: this.readDeletedIds()
     });
-    const text = await response.text();
-    const raw = String(text ?? "").replace(/^\uFEFF/, "").trim();
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.ok === false) {
-          throw new Error(parsed.error || "Asset sync failed.");
-        }
-      } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
-      }
-    }
+  },
 
-    return { synced: true };
+  async deleteOnSheet(assetOrId) {
+    const ident = this.deletedIdentity(assetOrId);
+    if (!ident.id) throw new Error("Asset id is missing.");
+    try {
+      return await this.postAssetAction({
+        action: "deleteAssets",
+        id: ident.id,
+        ids: [ident.id],
+        deletedIds: this.readDeletedIds()
+      });
+    } catch (error) {
+      if (/Unsupported action/i.test(String(error && error.message || error))) {
+        return { synced: false, unsupported: true };
+      }
+      throw error;
+    }
   },
 
   async write(assets) {
     const normalized = this.save(assets);
     try {
-      await this.syncToSheet(normalized);
+      const result = await this.syncToSheet(normalized);
+      if (result && result.synced) {
+        return this.save(this.clearPendingSync(normalized));
+      }
     } catch (error) {
       console.error("Asset sync failed", error);
     }
@@ -1462,14 +1574,19 @@ async function deleteAsset(assetId) {
   }
 
   if (!confirm("Delete this IT asset record?")) return;
-  Assets.markDeleted(assetId);
+  const current = Assets.read().find((asset) => asset.id === assetId) || { id: assetId };
+  Assets.markDeleted(current);
   const remaining = Assets.read().filter((asset) => asset.id !== assetId);
   Assets.save(remaining);
   closeAssetDetail();
   renderAssets();
   try {
+    await Assets.deleteOnSheet(current);
     await Assets.syncToSheet(remaining);
     await Assets.loadFromSheet();
+    if (Assets.read().some((asset) => asset.id === assetId)) {
+      throw new Error("The asset is still on the list after refresh.");
+    }
     renderAssets();
   } catch (error) {
     console.error(error);
@@ -2078,7 +2195,8 @@ function mergeImportedAssets(existingAssets, importedAssets) {
       merged.set(id, {
         ...asset,
         id,
-        assetCode: asset.assetCode || Assets.createAssetCode()
+        assetCode: asset.assetCode || Assets.createAssetCode(),
+        pendingSheetSync: true
       });
       added += 1;
     }
@@ -2235,7 +2353,7 @@ async function saveAssetFromPanel() {
   if (editIndex >= 0) {
     assets[editIndex] = Assets.normalize(nextAsset);
   } else {
-    assets.push(Assets.normalize(nextAsset));
+    assets.push(Assets.normalize({ ...nextAsset, pendingSheetSync: true }));
   }
 
   await Assets.write(assets);

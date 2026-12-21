@@ -30,6 +30,8 @@
 const TASKS_SHEET = "Tasks";
 const USERS_SHEET = "AppUsers";
 const ASSETS_SHEET = "ITAssets";
+const DELETED_ASSETS_SHEET = "ITAssetsDeleted";
+const DELETED_ASSET_HEADERS = ["Id", "Asset Code", "Deleted At"];
 const CONSUMABLES_SHEET = "ITConsumables";
 const DOCUMENTS_SHEET = "Documents";
 const PROCUREMENT_SHEET = "Procurement";
@@ -632,7 +634,11 @@ function doGet(e) {
     }
 
     if (resource === "assets") {
-      return buildResponse_({ ok: true, assets: readAssets_() }, e);
+      return buildResponse_({
+        ok: true,
+        assets: readAssets_(),
+        deletedAssetIds: readDeletedAssetIdList_()
+      }, e);
     }
 
     if (resource === "consumables") {
@@ -969,8 +975,25 @@ function doPost(e) {
     }
 
     if (data.action === "syncAssets") {
+      markAssetsDeleted_(collectDeletedAssetIds_(data), data.assets || []);
       writeAssets_(data.assets || []);
-      return buildResponse_({ ok: true }, e);
+      return buildResponse_({
+        ok: true,
+        deletedAssetIds: readDeletedAssetIdList_()
+      }, e);
+    }
+
+    if (data.action === "deleteAssets" || data.action === "deleteAsset") {
+      var deleteIds = collectDeletedAssetIds_(data);
+      if (!deleteIds.length) {
+        return buildResponse_({ ok: false, error: "Asset id is missing." }, e);
+      }
+      deleteAssetsById_(deleteIds);
+      return buildResponse_({
+        ok: true,
+        assets: readAssets_(),
+        deletedAssetIds: readDeletedAssetIdList_()
+      }, e);
     }
 
     if (data.action === "syncConsumables") {
@@ -2642,7 +2665,120 @@ function ensureAssetsSheet_() {
   return sheet;
 }
 
-function readAssets_() {
+function collectDeletedAssetIds_(data) {
+  const ids = [];
+  const seen = {};
+  const pushId = function(value) {
+    var id = "";
+    if (value && typeof value === "object") {
+      id = String(value.id || value.assetId || "").trim();
+    } else {
+      id = String(value || "").trim();
+    }
+    if (!id || seen[id]) return;
+    seen[id] = true;
+    ids.push(id);
+  };
+  const source = data || {};
+  if (source.id) pushId(source.id);
+  if (source.assetId) pushId(source.assetId);
+  const lists = [source.ids, source.deletedIds, source.deletedAssetIds];
+  var i;
+  var j;
+  for (i = 0; i < lists.length; i++) {
+    const list = lists[i];
+    if (!list || !list.length) continue;
+    for (j = 0; j < list.length; j++) pushId(list[j]);
+  }
+  return ids;
+}
+
+function ensureDeletedAssetsSheet_() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = spreadsheet.getSheetByName(DELETED_ASSETS_SHEET);
+
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(DELETED_ASSETS_SHEET);
+  }
+
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(DELETED_ASSET_HEADERS);
+  }
+
+  return sheet;
+}
+
+function readDeletedAssetEntries_() {
+  const sheet = ensureDeletedAssetsSheet_();
+  const values = sheet.getDataRange().getValues();
+  const entries = [];
+  if (values.length <= 1) return entries;
+
+  var i;
+  for (i = 1; i < values.length; i++) {
+    const id = String(values[i][0] || "").trim();
+    if (!id) continue;
+    entries.push({
+      id: id,
+      assetCode: String(values[i][1] || "").trim(),
+      deletedAt: String(values[i][2] || "")
+    });
+  }
+  return entries;
+}
+
+function readDeletedAssetIdMap_() {
+  const map = {};
+  const entries = readDeletedAssetEntries_();
+  var i;
+  for (i = 0; i < entries.length; i++) {
+    map[entries[i].id] = true;
+  }
+  return map;
+}
+
+function readDeletedAssetIdList_() {
+  const entries = readDeletedAssetEntries_();
+  const ids = [];
+  var i;
+  for (i = 0; i < entries.length; i++) ids.push(entries[i].id);
+  return ids;
+}
+
+function markAssetsDeleted_(deletedIds, assetsForCodes) {
+  const ids = deletedIds || [];
+  if (!ids.length) return;
+
+  const existing = readDeletedAssetIdMap_();
+  const sheet = ensureDeletedAssetsSheet_();
+  const now = new Date().toISOString();
+  const codeById = {};
+  const live = readAssetsRaw_();
+  var i;
+
+  for (i = 0; i < live.length; i++) {
+    const liveId = String(live[i].id || "").trim();
+    if (liveId) codeById[liveId] = String(live[i].assetCode || "").trim();
+  }
+
+  const extras = assetsForCodes || [];
+  for (i = 0; i < extras.length; i++) {
+    const asset = extras[i] || {};
+    const assetId = String(asset.id || "").trim();
+    if (assetId && !codeById[assetId]) {
+      codeById[assetId] = String(asset.assetCode || "").trim();
+    }
+  }
+
+  for (i = 0; i < ids.length; i++) {
+    const id = String(ids[i] || "").trim();
+    if (!id || existing[id]) continue;
+    sheet.appendRow([id, codeById[id] || "", now]);
+    existing[id] = true;
+  }
+}
+
+function readAssetsRaw_() {
   const sheet = ensureAssetsSheet_();
   const values = sheet.getDataRange().getValues();
   if (values.length <= 1) return [];
@@ -2652,9 +2788,31 @@ function readAssets_() {
     .map((row) => rowToAsset_(row));
 }
 
+function readAssets_() {
+  const deleted = readDeletedAssetIdMap_();
+  const assets = readAssetsRaw_();
+  const kept = [];
+  var i;
+  for (i = 0; i < assets.length; i++) {
+    const id = String(assets[i].id || "").trim();
+    if (!id || deleted[id]) continue;
+    kept.push(assets[i]);
+  }
+  return kept;
+}
+
 function writeAssets_(assets) {
+  const deleted = readDeletedAssetIdMap_();
   const sheet = ensureAssetsSheet_();
-  const rows = assets.map((asset) => assetToRow_(asset));
+  const rows = [];
+  const list = assets || [];
+  var i;
+  for (i = 0; i < list.length; i++) {
+    const asset = list[i] || {};
+    const id = String(asset.id || "").trim();
+    if (!id || deleted[id]) continue;
+    rows.push(assetToRow_(asset));
+  }
   const output = [ASSET_HEADERS].concat(rows);
 
   sheet.clearContents();
@@ -2663,6 +2821,11 @@ function writeAssets_(assets) {
     sheet.getRange(1, 1, output.length, ASSET_HEADERS.length).setValues(output);
   }
   SpreadsheetApp.flush();
+}
+
+function deleteAssetsById_(ids) {
+  markAssetsDeleted_(ids);
+  writeAssets_(readAssetsRaw_());
 }
 
 function assetJsonCell_(value) {
