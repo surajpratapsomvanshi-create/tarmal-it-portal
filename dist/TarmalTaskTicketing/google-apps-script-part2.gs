@@ -2403,6 +2403,7 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     company: normalizeCompany_(template.Company || template.company || ""),
     assignees: normalizeAssigneesValue_(template.Assignees || template.assignees || template.Owner || "")
   };
+  inheritCompanyFromParent_(sheet, columnMap, fields);
 
   const lastCol = Math.max(
     sheetInfo.lastColumn,
@@ -2432,7 +2433,8 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     Milestone: childMilestone,
     Recurrence: recurrence,
     RecurrenceNext: recurrenceNext || "",
-    RecurrenceParentId: fields.recurrenceParentId
+    RecurrenceParentId: fields.recurrenceParentId,
+    Company: fields.company || ""
   };
 }
 

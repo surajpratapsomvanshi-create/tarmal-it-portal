@@ -4780,6 +4780,13 @@ body.modal-open {
   color: var(--text);
 }
 
+.ticket-form select.is-company-locked,
+.ticket-form select[name="Company"]:disabled {
+  background: var(--soft);
+  color: var(--text);
+  cursor: not-allowed;
+}
+
 .ticket-parent-link {
   margin: 0;
   padding: 0;

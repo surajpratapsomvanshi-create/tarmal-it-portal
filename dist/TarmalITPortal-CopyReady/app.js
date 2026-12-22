@@ -1045,7 +1045,16 @@ function inferTicketCompany(ticket) {
 }
 
 function getTicketCompany(ticket) {
-  return normalizeTicketCompanyCode(ticket?.Company) || inferTicketCompany(ticket);
+  const stored = normalizeTicketCompanyCode(ticket?.Company);
+  if (stored) return stored;
+  const parentRow = Number(ticket?.parentSheetRow) || 0;
+  if (parentRow) {
+    const parent = findTicketBySheetRow(parentRow);
+    if (parent) {
+      return normalizeTicketCompanyCode(parent.Company) || inferTicketCompany(parent);
+    }
+  }
+  return inferTicketCompany(ticket);
 }
 
 function ticketMatchesSelectedCompanies(ticket, companyValues) {
@@ -1069,8 +1078,10 @@ function ticketCompanyDraftFromForm(formElement, notesEditor) {
 
 function syncTicketCompanyFromForm(formKind) {
   const isEdit = formKind === "edit";
-  if (isEdit ? ticketEditCompanyTouched : ticketCreateCompanyTouched) return;
   const formElement = isEdit ? ticketEditForm : form;
+  const parent = syncTicketCompanyLockFromParent(formElement);
+  if (parent) return;
+  if (isEdit ? ticketEditCompanyTouched : ticketCreateCompanyTouched) return;
   const notesEditor = isEdit ? ticketEditNotesEditor : ticketNotesEditor;
   const select = formElement?.elements?.Company;
   if (!select) return;
@@ -1078,6 +1089,8 @@ function syncTicketCompanyFromForm(formKind) {
 }
 
 function markTicketCompanyManual(formKind) {
+  const formElement = formKind === "edit" ? ticketEditForm : form;
+  if (formElement?.elements?.Company?.disabled) return;
   if (formKind === "edit") {
     ticketEditCompanyTouched = true;
     markTicketEditFieldDirty("Company");
@@ -1089,9 +1102,104 @@ function markTicketCompanyManual(formKind) {
 function setTicketCompanyField(formElement, ticket, { manual = false } = {}) {
   const select = formElement?.elements?.Company;
   if (!select) return;
-  select.value = getTicketCompany(ticket || {});
-  if (formElement === ticketEditForm) ticketEditCompanyTouched = manual;
-  else ticketCreateCompanyTouched = manual;
+  const parent = isSubtaskTicket(ticket) ? getParentTicket(ticket) : null;
+  select.value = getTicketCompany(parent || ticket || {});
+  if (formElement === ticketEditForm) ticketEditCompanyTouched = manual || Boolean(parent);
+  else ticketCreateCompanyTouched = manual || Boolean(parent);
+  setTicketCompanyLocked(formElement, Boolean(parent));
+}
+
+function ticketCompanyLockNote(formElement) {
+  if (formElement === ticketEditForm) return document.querySelector("#ticketEditCompanyLockNote");
+  if (formElement === form) return document.querySelector("#ticketCreateCompanyLockNote");
+  return null;
+}
+
+function setTicketCompanyLocked(formElement, locked) {
+  const select = formElement?.elements?.Company;
+  if (!select) return;
+  const isLocked = Boolean(locked);
+  select.disabled = isLocked;
+  select.classList.toggle("is-company-locked", isLocked);
+  select.title = isLocked ? "Same company as the parent task" : "Subsidiary company";
+  const note = ticketCompanyLockNote(formElement);
+  if (note) note.hidden = !isLocked;
+}
+
+function companyFromParentSheetRow(parentSheetRow) {
+  const parent = findTicketBySheetRow(parentSheetRow);
+  return parent ? getTicketCompany(parent) : "";
+}
+
+function applyParentCompanyToForm(formElement, parent, { lock = true } = {}) {
+  if (!formElement) return "";
+  if (!parent) {
+    setTicketCompanyLocked(formElement, false);
+    return "";
+  }
+  const company = getTicketCompany(parent);
+  const select = formElement.elements?.Company;
+  if (select && company) select.value = company;
+  if (formElement === ticketEditForm) ticketEditCompanyTouched = true;
+  else ticketCreateCompanyTouched = true;
+  setTicketCompanyLocked(formElement, lock);
+  return company;
+}
+
+function syncTicketCompanyLockFromParent(formElement) {
+  const parentRow = Number(formElement?.elements?.parentSheetRow?.value) || 0;
+  const parent = parentRow ? findTicketBySheetRow(parentRow) : null;
+  if (parent) {
+    applyParentCompanyToForm(formElement, parent, { lock: true });
+    return parent;
+  }
+  setTicketCompanyLocked(formElement, false);
+  return null;
+}
+
+function cascadeParentCompanyToChildrenLocally(parentTicket) {
+  const parentRow = Number(parentTicket?.sheetRow) || 0;
+  if (!parentRow || isSubtaskTicket(parentTicket)) return [];
+  const company = getTicketCompany(parentTicket);
+  if (!company) return [];
+  const changed = [];
+  const next = readTickets().map((entry) => {
+    const ticket = normalizeTicket(entry);
+    if (Number(ticket.parentSheetRow) !== parentRow) return entry;
+    if (normalizeTicketCompanyCode(ticket.Company) === company) return entry;
+    const updated = normalizeTicket({
+      ...ticket,
+      Company: company,
+      pendingSheetSync: Date.now(),
+      pendingFields: normalizePendingFieldsList([...(ticket.pendingFields || []), "Company"])
+    });
+    changed.push(updated);
+    return updated;
+  });
+  if (changed.length) writeTickets(next);
+  return changed;
+}
+
+function queueChildCompanyCascadeSync(changedChildren) {
+  if (!SHEET_WEB_APP_URL || !Array.isArray(changedChildren) || !changedChildren.length) return;
+  changedChildren.forEach((child) => {
+    if (Number(child.sheetRow) < 2) return;
+    sendTicketUpdateToSheet({
+      ...child,
+      Company: getTicketCompany(child),
+      pendingFields: ["Company"]
+    }).catch((error) => console.error(error));
+  });
+}
+
+function healChildCompaniesFromParents({ sync = false } = {}) {
+  const parents = getValidTickets().filter((ticket) => !isSubtaskTicket(ticket) && Number(ticket.sheetRow) > 0);
+  const changed = [];
+  parents.forEach((parent) => {
+    changed.push(...cascadeParentCompanyToChildrenLocally(parent));
+  });
+  if (sync) queueChildCompanyCascadeSync(changed);
+  return changed;
 }
 
 function cleanNotesText(value) {
@@ -2484,7 +2592,11 @@ function mergeTicketFromSheet(remoteTicket, index, localBySheetRow = null, local
     pendingSheetSync: preservePendingEdits ? pending : 0,
     pendingFields: preservePendingEdits ? remainingPendingFields : [],
     closedOn: mergedClosedOn(local, remoteTicket, preservePendingEdits, remainingPendingFields),
-    Company: cleanText(remoteTicket.Company) || cleanText(preserveFields.Company) || cleanText(local?.Company) || "",
+    Company: cleanText(remoteTicket.Company)
+      || cleanText(preserveFields.Company)
+      || cleanText(local?.Company)
+      || companyFromParentSheetRow(remoteTicket.parentSheetRow || local?.parentSheetRow)
+      || "",
     Assignees: formatAssignees(
       preserveFields.Assignees
       || remoteTicket.Assignees
@@ -9330,6 +9442,9 @@ function resetTicketCreateParent() {
   if (ticketCreateParentContext) ticketCreateParentContext.hidden = true;
   if (ticketCreateParentLabel) ticketCreateParentLabel.textContent = "";
   if (ticketFormSubmitLabel) ticketFormSubmitLabel.textContent = "Submit Ticket";
+  setTicketCompanyLocked(form, false);
+  ticketCreateCompanyTouched = false;
+  syncTicketCompanyFromForm("create");
 }
 
 function openSubtaskCreateModal(parentSheetRow) {
@@ -9368,6 +9483,7 @@ function openSubtaskCreateModal(parentSheetRow) {
   applySurajTicketCreateDefaults({ force: true });
   // Project SAP/Infra parent Type wins over Suraj's Daily - SAP create default.
   applySubtaskTypeDefaultFromParent({ force: true });
+  applyParentCompanyToForm(form, parent, { lock: true });
   resetTicketFormFocusToggle();
   syncOutsideHoursFormField("create");
   form?.elements.Task?.focus();
@@ -9396,6 +9512,8 @@ function populateTicketEditParentContext(ticket) {
   if (addSubtaskFromEditButton) {
     addSubtaskFromEditButton.hidden = !ticket.sheetRow || isSubtaskTicket(ticket);
   }
+  if (parent) applyParentCompanyToForm(ticketEditForm, parent, { lock: true });
+  else setTicketCompanyLocked(ticketEditForm, false);
 }
 
 function openTicketCreateModal() {
@@ -9422,6 +9540,8 @@ function openTicketCreateModal() {
   applySurajTicketCreateDefaults({ force: true });
   // Child create with parentId: apply SAP/Infra → Daily default when Type is empty.
   applySubtaskTypeDefaultFromParent({ force: false });
+  if (parentForCreate) applyParentCompanyToForm(form, parentForCreate, { lock: true });
+  else setTicketCompanyLocked(form, false);
   setRecurrenceFormState("ticketForm", null);
   if (form?.elements?.Status) {
     form.elements.Status.value = "Not started";
@@ -9615,6 +9735,7 @@ function closeTicketEditor() {
   if (ticketEditSheetRow) ticketEditSheetRow.value = "";
   if (ticketEditParentSheetRow) ticketEditParentSheetRow.value = "";
   if (ticketEditParentContext) ticketEditParentContext.hidden = true;
+  setTicketCompanyLocked(ticketEditForm, false);
   if (ticketEditApprovalNote) {
     ticketEditApprovalNote.hidden = true;
     ticketEditApprovalNote.textContent = "";
@@ -9654,6 +9775,10 @@ function ticketFromEditForm() {
     payload.Assignees = formatAssignees(editAssignees);
     payload.Owner = primaryOwnerFromAssignees(editAssignees) || payload.Owner;
   }
+  const parentCompany = companyFromParentSheetRow(
+    payload.parentSheetRow || activeEditTicket?.parentSheetRow
+  );
+  if (parentCompany) payload.Company = parentCompany;
   return payload;
 }
 
@@ -9710,7 +9835,9 @@ function ticketFromFormData(data, owner = "") {
     "Raised By": String(data.get("Raised By") || "").trim(),
     Status: data.get("Status"),
     Type: data.get("Type"),
-    Company: normalizeTicketCompanyCode(data.get("Company")) || inferTicketCompany({
+    Company: companyFromParentSheetRow(data.get("parentSheetRow"))
+      || normalizeTicketCompanyCode(data.get("Company"))
+      || inferTicketCompany({
       Task: String(data.get("Task") || ""),
       Notes: String(data.get("Notes") || ""),
       "Raised By": String(data.get("Raised By") || ""),
@@ -11778,6 +11905,7 @@ function applyTicketCreateParentFromSource(source) {
     ticketCreateParentLabel.textContent = parent?.Task || `Row ${parentRow}`;
   }
   if (ticketFormSubmitLabel) ticketFormSubmitLabel.textContent = "Create Sub-task";
+  if (parent) applyParentCompanyToForm(form, parent, { lock: true });
 }
 
 function populateTicketCreateFormFromSource(source) {
@@ -11817,6 +11945,9 @@ function populateTicketCreateFormFromSource(source) {
 
   selectTicketFormOwners(getTicketAssignees(source));
   applyTicketCreateParentFromSource(source);
+  const duplicateParent = getParentTicket(source);
+  if (duplicateParent) applyParentCompanyToForm(form, duplicateParent, { lock: true });
+  else setTicketCompanyLocked(form, false);
 
   // Keep Suraj auto-defaults from overwriting the copied Type/Milestone.
   ticketCreateTypeTouched = true;
@@ -13666,10 +13797,12 @@ function buildTicketsFromForm(selectedOwners = null, options = {}) {
   const assignees = formatAssignees(owners);
   const owner = primaryOwnerFromAssignees(owners) || cleanText(owners[0]);
   if (!owner) return [];
+  const parentCompany = companyFromParentSheetRow(basePayload.parentSheetRow);
   return [normalizeTicket({
     ...basePayload,
     Owner: owner,
     Assignees: assignees || owner,
+    Company: parentCompany || basePayload.Company,
     ticketId: createTicketId(),
     submissionId,
     lastUpdated: new Date().toISOString()
@@ -14566,6 +14699,7 @@ async function refreshFromSheet(options = {}) {
     const nextSignature = computeTicketsDataSignature(tickets);
     const dataChanged = nextSignature !== lastRenderedTicketsSignature;
     writeTickets(tickets);
+    healChildCompaniesFromParents({ sync: true });
     // Edit modal owns its date inputs while open. Never re-populate from the merged
     // store after refresh — only mirror the live form values onto the backing model.
     if (isTicketEditModalOpen() && activeEditTicket && ticketEditForm) {
@@ -15153,6 +15287,7 @@ ticketEditForm?.addEventListener("submit", async (event) => {
     if (resolveTicketRecurrenceValue(localTicket)) {
       clearLocalSeriesRecurrenceExcept(localTicket);
     }
+    queueChildCompanyCascadeSync(cascadeParentCompanyToChildrenLocally(localTicket));
   } catch (localError) {
     ticketEditSubmitInFlight = false;
     ticketEditForm.classList.remove("ticket-form-submitting");
@@ -15709,6 +15844,7 @@ function bindTicketCompanyAutofill(formElement, formKind, notesEditor) {
     window.setTimeout(() => {
       if (formKind === "edit") ticketEditCompanyTouched = false;
       else ticketCreateCompanyTouched = false;
+      setTicketCompanyLocked(formElement, false);
       syncTicketCompanyFromForm(formKind);
     }, 0);
   });

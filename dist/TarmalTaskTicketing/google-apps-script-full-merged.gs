@@ -1404,6 +1404,44 @@ function normalizeCompany_(value) {
   return TICKET_COMPANIES_.indexOf(code) >= 0 ? code : "";
 }
 
+function readTicketCompanyFromRow_(sheet, columnMap, sheetRow) {
+  var rowNum = Number(sheetRow) || 0;
+  if (!sheet || rowNum < 2 || rowNum > sheet.getLastRow()) return "";
+  var companyIndex = resolveColumnIndex_(columnMap, "company");
+  if (companyIndex < 0) return "";
+  return normalizeCompany_(sheet.getRange(rowNum, companyIndex + 1).getValue());
+}
+
+function inheritCompanyFromParent_(sheet, columnMap, fields) {
+  if (!fields) return fields;
+  var parentRow = Number(fields.parentSheetRow) || 0;
+  if (parentRow < 2) return fields;
+  var parentCompany = readTicketCompanyFromRow_(sheet, columnMap, parentRow);
+  if (parentCompany) fields.company = parentCompany;
+  return fields;
+}
+
+function cascadeCompanyToChildTickets_(sheet, columnMap, parentSheetRow, company) {
+  var parentRow = Number(parentSheetRow) || 0;
+  var wanted = normalizeCompany_(company);
+  var companyIndex = resolveColumnIndex_(columnMap, "company");
+  var parentIndex = resolveColumnIndex_(columnMap, "parentSheetRow");
+  if (!sheet || parentRow < 2 || !wanted || companyIndex < 0 || parentIndex < 0) return 0;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+  var numRows = lastRow - 1;
+  var parentValues = sheet.getRange(2, parentIndex + 1, numRows, 1).getValues();
+  var companyValues = sheet.getRange(2, companyIndex + 1, numRows, 1).getValues();
+  var updated = 0;
+  for (var i = 0; i < parentValues.length; i++) {
+    if (Number(parentValues[i][0]) !== parentRow) continue;
+    if (normalizeCompany_(companyValues[i][0]) === wanted) continue;
+    sheet.getRange(i + 2, companyIndex + 1).setValue(wanted);
+    updated++;
+  }
+  return updated;
+}
+
 function normalizeOutsideHoursFlag_(value) {
   const text = String(value || "").trim().toLowerCase();
   if (!text) return "";
@@ -2048,6 +2086,7 @@ function writeTicketToSheetRow_(sheet, sheetRow, data) {
   const enriched = prepared.enriched;
   const fields = prepared.fields;
   const workflow = prepared.workflow;
+  inheritCompanyFromParent_(sheet, columnMap, fields);
 
   // Stale Pending Approval must not undo manager Completed.
   if (isCompletedStatus(oldStatus) && isPendingApprovalStatus_(fields.status)
@@ -2133,6 +2172,9 @@ function writeTicketToSheetRow_(sheet, sheetRow, data) {
   // Re-read the row we wrote — never trust the in-memory array for datesPersisted.
   const savedRow = sheet.getRange(sheetRow, 1, 1, lastColumn).getValues()[0];
   const savedTicket = rowToTicket_(savedRow, columnMap, sheetRow);
+  if (!(Number(savedTicket.parentSheetRow) > 0)) {
+    cascadeCompanyToChildTickets_(sheet, columnMap, sheetRow, savedTicket.Company || fields.company);
+  }
   // Only one series head may keep Recurrence checked — clear older/sibling heads.
   if (fields.recurrence) {
     try {
@@ -2402,6 +2444,7 @@ function appendTicket_(data) {
   const enriched = prepared.enriched;
   const fields = prepared.fields;
   const workflow = prepared.workflow;
+  inheritCompanyFromParent_(sheet, columnMap, fields);
   if (!fields.owner) {
     throw new Error("Owner is required for each ticket.");
   }
@@ -6330,6 +6373,7 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     company: normalizeCompany_(template.Company || template.company || ""),
     assignees: normalizeAssigneesValue_(template.Assignees || template.assignees || template.Owner || "")
   };
+  inheritCompanyFromParent_(sheet, columnMap, fields);
 
   const lastCol = Math.max(
     sheetInfo.lastColumn,
@@ -6359,7 +6403,8 @@ function appendRecurringInstanceRow_(sheet, columnMap, template, periodKey, next
     Milestone: childMilestone,
     Recurrence: recurrence,
     RecurrenceNext: recurrenceNext || "",
-    RecurrenceParentId: fields.recurrenceParentId
+    RecurrenceParentId: fields.recurrenceParentId,
+    Company: fields.company || ""
   };
 }
 
