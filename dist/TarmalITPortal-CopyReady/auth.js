@@ -1008,6 +1008,47 @@ const Auth = {
     return { synced: true };
   },
 
+  async syncUserMasterToSheet(hierarchy) {
+    if (!this.SHEET_WEB_APP_URL) return { synced: false };
+
+    const actor = this.currentUser() || {};
+    const response = await fetch(this.SHEET_WEB_APP_URL, {
+      method: "POST",
+      redirect: "follow",
+      headers: {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      body: JSON.stringify({
+        action: "syncUserMaster",
+        hierarchy: Array.isArray(hierarchy) ? hierarchy : [],
+        actorName: String(actor.name || actor.username || "").trim(),
+        actorEmail: String(actor.email || "").trim()
+      })
+    });
+
+    const text = await response.text();
+    const raw = String(text ?? "").replace(/^\uFEFF/, "").trim();
+    let parsed = null;
+    if (raw) {
+      try {
+        parsed = this.parseUsersResponse_(raw);
+      } catch (error) {
+        if (/HTML error page|authorization is required/i.test(String(error.message || error))) {
+          throw error;
+        }
+      }
+    }
+    if (parsed && parsed.ok === false) {
+      throw new Error(parsed.error || "Could not save UserMaster managers.");
+    }
+    if (parsed && Array.isArray(parsed.hierarchy) && parsed.hierarchy.length) {
+      this.saveUserMaster_(parsed.hierarchy);
+    } else if (Array.isArray(hierarchy) && hierarchy.length) {
+      this.saveUserMaster_(hierarchy);
+    }
+    return { synced: true, hierarchy: this.readUserMaster() };
+  },
+
   usersChanged_(nextUsers, previousUsers) {
     const previous = new Map(previousUsers.map((user) => [user.id, this.normalizeUser(user)]));
 

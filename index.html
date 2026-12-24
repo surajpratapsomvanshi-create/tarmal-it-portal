@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=278">
+    <link rel="stylesheet" href="./styles.css?v=279">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
-    <script src="./auth.js?v=31"></script>
+    <script src="./auth.js?v=32"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=314" defer></script>
+    <script src="./app.js?v=315" defer></script>
     <script src="./assets.js?v=51" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
@@ -1585,6 +1585,13 @@
               </label>
             </div>
 
+            <label class="field">
+              <span>Manager</span>
+              <select name="manager" id="userFormManager">
+                <option value="">No manager (top of hierarchy)</option>
+              </select>
+            </label>
+
             <div class="password-tools">
               <button class="secondary-button" id="generatePasswordButton" type="button">Generate Password</button>
               <button class="secondary-button" id="copyPasswordButton" type="button">Copy Password</button>
@@ -1641,6 +1648,17 @@
             </div>
           </section>
         </div>
+
+        <section class="org-hierarchy-board" aria-label="Organisational hierarchy">
+          <div class="org-hierarchy-header">
+            <div>
+              <p class="eyebrow">Organisation</p>
+              <h2>Hierarchy</h2>
+              <p class="org-hierarchy-help">Managers sit at the top. People who report to them appear underneath. Set each person’s Manager in the Users table.</p>
+            </div>
+          </div>
+          <div id="orgHierarchyTree" class="org-hierarchy-tree" aria-live="polite"></div>
+        </section>
       </section>
       </div>
     </main>

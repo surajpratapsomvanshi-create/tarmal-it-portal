@@ -23,8 +23,10 @@
      single-tenant Entra app also paste the Directory (tenant) ID into
      EXTERNAL_LOGIN_MICROSOFT_TENANT_ID (same as Auth.MICROSOFT_TENANT_ID), then
      Deploy -> Manage deployments -> Edit -> New version.
-   - resource=users also returns the UserMaster rows (read-only) so password
+   - resource=users also returns the UserMaster rows so password
      login can require a UserMaster match.
+   - Admin syncUserMaster writes User / Manager / Email on UserMaster without
+     clearing other columns such as Report. Redeploy after pasting this file.
 ===================================================== */
 
 const TASKS_SHEET = "Tasks";
@@ -975,6 +977,28 @@ function doPost(e) {
     if (data.action === "syncUsers") {
       writeUsers_(data.users || []);
       return buildResponse_({ ok: true }, e);
+    }
+
+    if (data.action === "syncUserMaster") {
+      var actorName = String(data.actorName || data.actor || "").trim();
+      var actorEmail = String(data.actorEmail || "").trim();
+      if (!actorIsAdminLevel_(actorName, actorEmail)) {
+        return buildResponse_({
+          ok: false,
+          error: "Only administrators can change UserMaster managers."
+        }, e);
+      }
+      try {
+        writeUserMaster_(data.hierarchy || []);
+      } catch (hierarchyError) {
+        return buildResponse_({
+          ok: false,
+          error: hierarchyError && hierarchyError.message
+            ? hierarchyError.message
+            : "Could not save UserMaster managers."
+        }, e);
+      }
+      return buildResponse_({ ok: true, hierarchy: readUserMaster_() }, e);
     }
 
     if (data.action === "syncAssets") {
@@ -2726,6 +2750,159 @@ function readUserMasterCached_() {
     Logger.log(putError);
   }
   return hierarchy;
+}
+
+function ensureUserMasterSheet_() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = spreadsheet.getSheetByName(USER_MASTER_SHEET);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(USER_MASTER_SHEET);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(["User", "Manager", "Email"]);
+  }
+  return sheet;
+}
+
+function userMasterHeaderIndex_(headers, name) {
+  const needle = String(name || "").trim().toLowerCase();
+  for (var i = 0; i < headers.length; i++) {
+    if (String(headers[i] || "").trim().toLowerCase() === needle) return i;
+  }
+  return -1;
+}
+
+function userMasterWouldCycle_(userName, managerName, rows) {
+  const user = String(userName || "").trim();
+  const manager = String(managerName || "").trim();
+  if (!user || !manager) return false;
+  if (namesMatchUserMaster_(user, manager)) return true;
+  var walkerName = manager;
+  var guard = 0;
+  while (walkerName && guard < 20) {
+    guard += 1;
+    if (namesMatchUserMaster_(walkerName, user)) return true;
+    var found = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (namesMatchUserMaster_(rows[i].user, walkerName)) {
+        found = rows[i];
+        break;
+      }
+    }
+    if (!found) return false;
+    walkerName = String(found.manager || "").trim();
+  }
+  return false;
+}
+
+function writeUserMaster_(rows) {
+  const incoming = Array.isArray(rows) ? rows : [];
+  const sheet = ensureUserMasterSheet_();
+  var values = sheet.getDataRange().getValues();
+  if (!values.length) {
+    sheet.appendRow(["User", "Manager", "Email"]);
+    values = sheet.getDataRange().getValues();
+  }
+
+  var headers = values[0].map(function(header) {
+    return String(header || "").trim();
+  });
+  var userCol = userMasterHeaderIndex_(headers, "user");
+  var managerCol = userMasterHeaderIndex_(headers, "manager");
+  var emailCol = userMasterHeaderIndex_(headers, "email");
+  if (userCol === -1) {
+    userCol = headers.length;
+    sheet.getRange(1, userCol + 1).setValue("User");
+    headers.push("User");
+  }
+  if (managerCol === -1) {
+    managerCol = headers.length;
+    sheet.getRange(1, managerCol + 1).setValue("Manager");
+    headers.push("Manager");
+  }
+  if (emailCol === -1) {
+    emailCol = headers.length;
+    sheet.getRange(1, emailCol + 1).setValue("Email");
+    headers.push("Email");
+  }
+
+  values = sheet.getDataRange().getValues();
+  headers = values[0].map(function(header) {
+    return String(header || "").trim();
+  });
+  userCol = userMasterHeaderIndex_(headers, "user");
+  managerCol = userMasterHeaderIndex_(headers, "manager");
+  emailCol = userMasterHeaderIndex_(headers, "email");
+
+  const existing = [];
+  for (var r = 1; r < values.length; r++) {
+    existing.push({
+      rowIndex: r,
+      user: String(values[r][userCol] || "").trim(),
+      manager: managerCol >= 0 ? String(values[r][managerCol] || "").trim() : "",
+      email: emailCol >= 0 ? String(values[r][emailCol] || "").trim() : ""
+    });
+  }
+
+  const nextRows = existing.map(function(entry) {
+    return { user: entry.user, manager: entry.manager, email: entry.email };
+  });
+
+  incoming.forEach(function(raw) {
+    const user = String(raw && raw.user || "").trim();
+    if (!user) return;
+    const manager = String(raw && raw.manager || "").trim();
+    const email = String(raw && raw.email || "").trim();
+    var matchIndex = -1;
+    for (var i = 0; i < nextRows.length; i++) {
+      const sameEmail = email && nextRows[i].email
+        && email.toLowerCase() === String(nextRows[i].email || "").trim().toLowerCase();
+      if (sameEmail || namesMatchUserMaster_(nextRows[i].user, user)) {
+        matchIndex = i;
+        break;
+      }
+    }
+    if (matchIndex >= 0) {
+      nextRows[matchIndex].manager = manager;
+      if (email) nextRows[matchIndex].email = email;
+    } else {
+      nextRows.push({ user: user, manager: manager, email: email });
+    }
+  });
+
+  nextRows.forEach(function(entry) {
+    if (userMasterWouldCycle_(entry.user, entry.manager, nextRows)) {
+      throw new Error("Manager for \"" + entry.user + "\" would create a reporting cycle.");
+    }
+  });
+
+  const lastCol = Math.max(sheet.getLastColumn(), headers.length);
+  for (var n = 0; n < nextRows.length; n++) {
+    const entry = nextRows[n];
+    var rowNumber = -1;
+    for (var e = 0; e < existing.length; e++) {
+      const sameEmail = entry.email && existing[e].email
+        && entry.email.toLowerCase() === String(existing[e].email || "").trim().toLowerCase();
+      if (sameEmail || namesMatchUserMaster_(existing[e].user, entry.user)) {
+        rowNumber = existing[e].rowIndex + 1;
+        break;
+      }
+    }
+    if (rowNumber < 0) {
+      const appended = [];
+      for (var c = 0; c < lastCol; c++) appended.push("");
+      appended[userCol] = entry.user;
+      appended[managerCol] = entry.manager;
+      appended[emailCol] = entry.email;
+      sheet.appendRow(appended);
+    } else {
+      sheet.getRange(rowNumber, managerCol + 1).setValue(entry.manager);
+      if (entry.email) sheet.getRange(rowNumber, emailCol + 1).setValue(entry.email);
+    }
+  }
+
+  SpreadsheetApp.flush();
+  invalidateScriptCacheKey_(HIERARCHY_CACHE_KEY_);
 }
 
 function writeUsers_(users) {

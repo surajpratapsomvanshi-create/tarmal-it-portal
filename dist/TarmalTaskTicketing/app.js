@@ -378,10 +378,12 @@ const presentationMultiFilters = [
 const allMultiFilters = () => [...ticketMultiFilters, ...projectMultiFilters, ...presentationMultiFilters]
   .filter((filter) => filter.panel && filter.trigger);
 const userForm = document.querySelector("#userForm");
+const userFormManager = document.querySelector("#userFormManager");
 const rolePreset = document.querySelector("#rolePreset");
 const rightsCheckboxes = document.querySelector("#rightsCheckboxes");
 const userTableHead = document.querySelector("#userTableHead");
 const userRows = document.querySelector("#userRows");
+const orgHierarchyTree = document.querySelector("#orgHierarchyTree");
 const deleteSelectedUsersButton = document.querySelector("#deleteSelectedUsersButton");
 const refreshUsersButton = document.querySelector("#refreshUsersButton");
 const userPasswordInput = document.querySelector("#userPassword");
@@ -561,6 +563,7 @@ function renderUserTableHead() {
     </th>
     <th scope="col">Name</th>
     <th scope="col">Login</th>
+    <th scope="col">Manager</th>
     <th class="password-head-col" scope="col">Password</th>
     ${USER_RIGHTS.map((right) => `
       <th class="right-col" scope="col" title="${escapeHtml(right.description || right.label)}">
@@ -585,6 +588,8 @@ function renderUsers() {
     rights: normalizeRights(user.rights)
   }));
   renderUserTableHead();
+  populateUserFormManagerSelect();
+  renderOrgHierarchy();
 
   const selectAllUsers = document.querySelector("#selectAllUsers");
   selectAllUsers?.addEventListener("change", () => {
@@ -595,19 +600,26 @@ function renderUsers() {
   });
 
   if (!users.length) {
-    userRows.innerHTML = `<tr class="empty-row"><td colspan="${USER_RIGHTS.length + 6}">No users yet.</td></tr>`;
+    userRows.innerHTML = `<tr class="empty-row"><td colspan="${USER_RIGHTS.length + 7}">No users yet.</td></tr>`;
     updateDeleteSelectedState();
     return;
   }
 
+  const canEditManagers = canEditOrgHierarchy();
   userRows.innerHTML = users
-    .map((user) => `
+    .map((user) => {
+      const managerName = managerNameForPortalUser(user);
+      const managerCell = canEditManagers
+        ? managerSelectHtml(managerName, hierarchyUserNameForPortalUser(user))
+        : escapeHtml(managerName || "—");
+      return `
       <tr data-user-id="${escapeHtml(user.id)}">
         <td class="checkbox-col">
           <input class="user-select" type="checkbox" aria-label="Select ${escapeHtml(user.name)}">
         </td>
         <td class="name-col">${escapeHtml(user.name)}</td>
         <td class="email-col">${escapeHtml(user.username || user.email || user.name)}</td>
+        <td class="manager-col">${managerCell}</td>
         <td class="password-col">
           <div class="password-col-inner">
             <code class="password-chip">${escapeHtml(user.password || "")}</code>
@@ -629,11 +641,34 @@ function renderUsers() {
           <button class="text-button delete-user-button" type="button" data-user-id="${escapeHtml(user.id)}">Delete</button>
         </td>
       </tr>
-    `)
+    `;
+    })
     .join("");
 
   userRows.querySelectorAll(".user-select").forEach((checkbox) => {
     checkbox.addEventListener("change", updateDeleteSelectedState);
+  });
+
+  userRows.querySelectorAll(".user-manager-select").forEach((select) => {
+    select.addEventListener("change", async () => {
+      const row = select.closest("tr");
+      const userId = row?.dataset.userId;
+      const user = readUsers().find((entry) => entry.id === userId);
+      if (!user) return;
+      const previous = managerNameForPortalUser(user);
+      select.disabled = true;
+      try {
+        await savePortalUserManager(user, select.value);
+        renderUsers();
+        renderTickets({ force: true });
+      } catch (error) {
+        select.value = previous;
+        alert(error?.message || "Could not save manager. Redeploy Apps Script if UserMaster writes were recently added.");
+        console.error(error);
+      } finally {
+        select.disabled = false;
+      }
+    });
   });
 
   userRows.querySelectorAll(".user-right").forEach((checkbox) => {
@@ -3583,7 +3618,9 @@ function escapeRegExp(value) {
 
 /** Unique Raised By names from tickets + current suggestion datalist (preserves first-seen casing). */
 function getKnownRaisedByNames(tickets = null) {
-  const sourceTickets = Array.isArray(tickets) ? tickets : (typeof readTickets === "function" ? readTickets() : []);
+  const sourceTickets = Array.isArray(tickets)
+    ? tickets
+    : (typeof getValidTickets === "function" ? getValidTickets() : []);
   const names = new Map();
   const addName = (raw) => {
     const name = cleanText(raw);
@@ -4424,7 +4461,7 @@ function getMomProjectWorkLast14DaysRange() {
  */
 function collectMomProjectWorkLast14Days() {
   const range = getMomProjectWorkLast14DaysRange();
-  return readTickets()
+  return applyTicketVisibilityFilter(readTickets().map(normalizeTicket))
     .filter((ticket) => {
       const type = ticket?.Type;
       if (!isExactSapType(type) && !isExactInfraType(type)) return false;
@@ -5099,6 +5136,17 @@ function sortTickets(tickets, sortKey = "recent", { includeCompleted = false } =
   }
 }
 
+function hierarchyRowsFromPortalUsers() {
+  return readUsers()
+    .filter((user) => user && user.active !== false)
+    .map((user) => ({
+      user: cleanText(user.name) || cleanText(user.username),
+      manager: "",
+      email: cleanText(user.email)
+    }))
+    .filter((entry) => entry.user);
+}
+
 function readHierarchyRows() {
   const saved = localStorage.getItem(HIERARCHY_KEY);
   if (saved) {
@@ -5112,9 +5160,11 @@ function readHierarchyRows() {
         })).filter((entry) => entry.user);
       }
     } catch {
-      // fall through to default hierarchy
+      // fall through to portal users
     }
   }
+  const fromUsers = hierarchyRowsFromPortalUsers();
+  if (fromUsers.length) return fromUsers;
   return FALLBACK_HIERARCHY.map((entry) => ({ ...entry }));
 }
 
@@ -5143,18 +5193,235 @@ function matchesHierarchyIdentity(sessionValue, hierarchyValue) {
   return aFirst === b || bFirst === a || a.startsWith(`${b} `) || b.startsWith(`${a} `);
 }
 
+function canEditOrgHierarchy(user = Auth.currentUser()) {
+  if (!user) return false;
+  if (Auth.isAdminLevelUser(user)) return true;
+  return Boolean(user.rights?.manageUsers || Auth.findStoredUser?.(user)?.rights?.manageUsers);
+}
+
+function findHierarchyEntryForPortalUser(user, hierarchy = readHierarchyRows()) {
+  if (!user) return null;
+  const byName = hierarchy.find((entry) =>
+    matchesHierarchyIdentity(user.name, entry.user)
+    || matchesHierarchyIdentity(user.username, entry.user)
+  );
+  if (byName) return byName;
+  const email = cleanText(user.email).toLowerCase();
+  if (!email) return null;
+  const emailMatches = hierarchy.filter((entry) => cleanText(entry.email).toLowerCase() === email);
+  if (emailMatches.length !== 1) return null;
+  const entry = emailMatches[0];
+  if (matchesHierarchyIdentity(user.name, entry.user) || matchesHierarchyIdentity(user.username, entry.user)) {
+    return entry;
+  }
+  return null;
+}
+
+function hierarchyUserNameForPortalUser(user, hierarchy = readHierarchyRows()) {
+  const entry = findHierarchyEntryForPortalUser(user, hierarchy);
+  return cleanText(entry?.user) || cleanText(user?.name) || cleanText(user?.username);
+}
+
+function managerNameForPortalUser(user, hierarchy = readHierarchyRows()) {
+  return cleanText(findHierarchyEntryForPortalUser(user, hierarchy)?.manager);
+}
+
+function listOrgManagerChoices(excludeName = "", hierarchy = readHierarchyRows()) {
+  const names = new Map();
+  const addName = (raw) => {
+    const name = cleanText(raw);
+    if (!name || !isSelectableTicketOwner(name)) return;
+    const key = name.toLowerCase();
+    if (!names.has(key)) names.set(key, name);
+  };
+  hierarchy.forEach((entry) => addName(entry.user));
+  readUsers().forEach((user) => {
+    if (user?.active === false) return;
+    addName(hierarchyUserNameForPortalUser(user, hierarchy) || user.name || user.username);
+  });
+  const exclude = cleanText(excludeName);
+  return [...names.values()]
+    .filter((name) => !exclude || (!matchesHierarchyIdentity(name, exclude) && name.toLowerCase() !== exclude.toLowerCase()))
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function managerAssignmentWouldCycle(userName, managerName, hierarchy = readHierarchyRows()) {
+  const user = cleanText(userName);
+  const manager = cleanText(managerName);
+  if (!user || !manager) return false;
+  if (matchesHierarchyIdentity(user, manager) || user.toLowerCase() === manager.toLowerCase()) return true;
+  if (isHierarchyAncestor(user, manager, hierarchy)) return true;
+  let current = hierarchy.find((entry) => matchesHierarchyIdentity(manager, entry.user));
+  let guard = 0;
+  while (current && guard < 20) {
+    guard += 1;
+    if (matchesHierarchyIdentity(current.user, user)) return true;
+    const nextManager = cleanText(current.manager);
+    if (!nextManager) return false;
+    if (matchesHierarchyIdentity(nextManager, user)) return true;
+    current = hierarchy.find((entry) => matchesHierarchyIdentity(nextManager, entry.user));
+  }
+  return false;
+}
+
+function managerSelectHtml(selectedManager, excludeName, selectClass = "user-manager-select") {
+  const choices = listOrgManagerChoices(excludeName);
+  const selected = cleanText(selectedManager);
+  const options = [`<option value="">No manager</option>`].concat(
+    choices.map((name) => {
+      const isSelected = selected && (name === selected || matchesHierarchyIdentity(name, selected));
+      return `<option value="${escapeHtml(name)}" ${isSelected ? "selected" : ""}>${escapeHtml(name)}</option>`;
+    })
+  );
+  if (selected && !choices.some((name) => name === selected || matchesHierarchyIdentity(name, selected))) {
+    options.push(`<option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)}</option>`);
+  }
+  return `<select class="${escapeHtml(selectClass)}" aria-label="Manager for ${escapeHtml(excludeName)}">${options.join("")}</select>`;
+}
+
+function populateUserFormManagerSelect(selectedManager = "") {
+  if (!userFormManager) return;
+  const excludeName = cleanText(userForm?.elements?.name?.value);
+  userFormManager.innerHTML = `<option value="">No manager (top of hierarchy)</option>`
+    + listOrgManagerChoices(excludeName).map((name) => {
+      const isSelected = selectedManager && (name === selectedManager || matchesHierarchyIdentity(name, selectedManager));
+      return `<option value="${escapeHtml(name)}" ${isSelected ? "selected" : ""}>${escapeHtml(name)}</option>`;
+    }).join("");
+}
+
+async function persistHierarchyRows(rows) {
+  const previous = localStorage.getItem(HIERARCHY_KEY);
+  const normalized = normalizeHierarchyRows(rows);
+  writeHierarchyRows(normalized);
+  if (typeof Auth.saveUserMaster_ === "function") {
+    Auth.saveUserMaster_(normalized);
+  }
+  if (!SHEET_WEB_APP_URL) return { synced: false };
+  if (typeof Auth.syncUserMasterToSheet !== "function") {
+    throw new Error("User master sync is not available. Refresh the portal.");
+  }
+  try {
+    return await Auth.syncUserMasterToSheet(normalized);
+  } catch (error) {
+    if (previous) localStorage.setItem(HIERARCHY_KEY, previous);
+    else localStorage.removeItem(HIERARCHY_KEY);
+    throw error;
+  }
+}
+
+async function savePortalUserManager(user, managerName) {
+  if (!canEditOrgHierarchy()) {
+    throw new Error("Only administrators can change reporting managers.");
+  }
+  if (SHEET_WEB_APP_URL && !localStorage.getItem(HIERARCHY_KEY)) {
+    throw new Error("UserMaster has not loaded yet. Refresh Users, then set the manager.");
+  }
+  const hierarchy = readHierarchyRows().map((entry) => ({ ...entry }));
+  const userName = hierarchyUserNameForPortalUser(user, hierarchy);
+  const manager = cleanText(managerName);
+  if (!userName) throw new Error("User name is required.");
+  if (manager && managerAssignmentWouldCycle(userName, manager, hierarchy)) {
+    throw new Error("That manager would create a reporting cycle.");
+  }
+  const existing = findHierarchyEntryForPortalUser(user, hierarchy);
+  if (existing) {
+    existing.manager = manager;
+    if (cleanText(user.email)) existing.email = cleanText(user.email);
+  } else {
+    hierarchy.push({
+      user: userName,
+      manager,
+      email: cleanText(user.email)
+    });
+  }
+  await persistHierarchyRows(hierarchy);
+}
+
+function orgHierarchyForest(hierarchy = readHierarchyRows()) {
+  const entries = normalizeHierarchyRows(hierarchy);
+  const byKey = new Map();
+  entries.forEach((entry) => byKey.set(entry.user.toLowerCase(), entry));
+
+  const children = new Map();
+  const roots = [];
+  entries.forEach((entry) => {
+    const manager = cleanText(entry.manager);
+    const managerEntry = manager
+      ? entries.find((candidate) =>
+        candidate.user.toLowerCase() === manager.toLowerCase()
+        || matchesHierarchyIdentity(candidate.user, manager)
+      )
+      : null;
+    if (!managerEntry || managerEntry.user.toLowerCase() === entry.user.toLowerCase()) {
+      roots.push(entry);
+      return;
+    }
+    const key = managerEntry.user.toLowerCase();
+    if (!children.has(key)) children.set(key, []);
+    children.get(key).push(entry);
+  });
+
+  const sortEntries = (list) => list.slice().sort((a, b) => a.user.localeCompare(b.user));
+  return {
+    roots: sortEntries(roots),
+    childrenOf(name) {
+      return sortEntries(children.get(cleanText(name).toLowerCase()) || []);
+    }
+  };
+}
+
+function renderOrgHierarchyNode(entry, forest, trail = new Set()) {
+  const key = cleanText(entry.user).toLowerCase();
+  if (trail.has(key)) {
+    return `<li><div class="org-node"><strong>${escapeHtml(entry.user)}</strong><small>Cycle skipped</small></div></li>`;
+  }
+  const nextTrail = new Set(trail);
+  nextTrail.add(key);
+  const reports = forest.childrenOf(entry.user);
+  const managerLabel = cleanText(entry.manager) ? `Reports to ${cleanText(entry.manager)}` : "Top of hierarchy";
+  const childHtml = reports.length
+    ? `<ul>${reports.map((child) => renderOrgHierarchyNode(child, forest, nextTrail)).join("")}</ul>`
+    : "";
+  return `
+    <li>
+      <div class="org-node">
+        <strong>${escapeHtml(entry.user)}</strong>
+        <small>${escapeHtml(managerLabel)}</small>
+      </div>
+      ${childHtml}
+    </li>
+  `;
+}
+
+function renderOrgHierarchy() {
+  if (!orgHierarchyTree) return;
+  const forest = orgHierarchyForest();
+  if (!forest.roots.length) {
+    orgHierarchyTree.innerHTML = `<p class="org-tree-empty">No hierarchy rows yet. Add users and set a Manager.</p>`;
+    return;
+  }
+  orgHierarchyTree.innerHTML = `<ul class="org-tree">${forest.roots.map((entry) => renderOrgHierarchyNode(entry, forest)).join("")}</ul>`;
+}
+
 function resolveHierarchyUser(user = Auth.currentUser()) {
   if (!user) return null;
 
   const hierarchy = readHierarchyRows();
-  const email = cleanText(user.email).toLowerCase();
+  const byName = hierarchy.find((entry) =>
+    matchesHierarchyIdentity(user.name, entry.user)
+    || matchesHierarchyIdentity(user.username, entry.user)
+  );
+  if (byName) return byName;
 
-  return hierarchy.find((entry) => {
-    const entryEmail = entry.email.toLowerCase();
-    return matchesHierarchyIdentity(user.name, entry.user)
-      || matchesHierarchyIdentity(user.username, entry.user)
-      || (email && entryEmail && email === entryEmail);
-  }) || null;
+  const email = cleanText(user.email).toLowerCase();
+  if (!email) return null;
+  const emailMatches = hierarchy.filter((entry) => cleanText(entry.email).toLowerCase() === email);
+  if (emailMatches.length !== 1) return null;
+  const entry = emailMatches[0];
+  if (matchesHierarchyIdentity(user.name, entry.user) || matchesHierarchyIdentity(user.username, entry.user)) {
+    return entry;
+  }
+  return null;
 }
 
 function getManagerForOwner(ownerName, hierarchy = readHierarchyRows()) {
@@ -5317,8 +5584,14 @@ function populateTicketEditApprovalNote(ticket) {
 
 function getDirectReports(managerName, hierarchy = readHierarchyRows()) {
   const manager = cleanText(managerName);
+  if (!manager) return [];
   return hierarchy
-    .filter((entry) => cleanText(entry.manager) === manager)
+    .filter((entry) => {
+      const reportedTo = cleanText(entry.manager);
+      if (!reportedTo) return false;
+      return reportedTo.toLowerCase() === manager.toLowerCase()
+        || matchesHierarchyIdentity(reportedTo, manager);
+    })
     .map((entry) => entry.user);
 }
 
@@ -5464,9 +5737,23 @@ function ticketMatchesOwnerFilter(ticket, ownerValues) {
   return ownerValues.some((owner) => ticketHasAssignee(ticket, owner));
 }
 
+function currentUserRaisedTicket(ticket, user = Auth.currentUser()) {
+  if (!user) return false;
+  const raised = getTicketRaisedByValue(ticket);
+  if (!raised) return false;
+  if (matchesHierarchyIdentity(raised, user.name) || matchesHierarchyIdentity(raised, user.username)) {
+    return true;
+  }
+  const email = cleanText(user.email).toLowerCase();
+  if (email && raised.toLowerCase() === email) return true;
+  const entry = resolveHierarchyUser(user);
+  return Boolean(entry && matchesHierarchyIdentity(raised, entry.user));
+}
+
 function isTicketVisibleToCurrentUser(ticket) {
   if (hasFullHierarchyAccess()) return true;
-  return getTicketAssignees(ticket).some((owner) => isOwnerVisibleToCurrentUser(owner));
+  if (getTicketAssignees(ticket).some((owner) => isOwnerVisibleToCurrentUser(owner))) return true;
+  return currentUserRaisedTicket(ticket);
 }
 
 function syncJuniorCompletionNote(formKind, ticket) {
@@ -5528,8 +5815,9 @@ function isOwnerVisibleToCurrentUser(owner) {
   if (hasFullHierarchyAccess()) return true;
   if (!isSelectableTicketOwner(name)) return false;
 
-  const allowed = new Set(getVisibleOwnerNames().map((entry) => entry.toLowerCase()));
-  return allowed.has(name.toLowerCase());
+  return getVisibleOwnerNames().some((entry) =>
+    entry.toLowerCase() === name.toLowerCase() || matchesHierarchyIdentity(entry, name)
+  );
 }
 
 function applyTicketVisibilityFilter(tickets) {
@@ -15731,10 +16019,16 @@ userForm?.addEventListener("submit", async (event) => {
   const username = cleanText(data.get("username")) || name;
   const email = cleanText(data.get("email"));
   const password = cleanText(data.get("password"));
+  const manager = cleanText(data.get("manager"));
   const rights = rightsFromForm(userForm);
 
   if (!Object.values(rights).some(Boolean)) {
     alert("Select at least one right for the user.");
+    return;
+  }
+
+  if (manager && managerAssignmentWouldCycle(name, manager)) {
+    alert("That manager would create a reporting cycle.");
     return;
   }
 
@@ -15760,10 +16054,23 @@ userForm?.addEventListener("submit", async (event) => {
     pendingSheetSync: Date.now()
   });
   await writeUsers(users);
+  try {
+    await savePortalUserManager({ name, username, email }, manager);
+  } catch (error) {
+    renderUsers();
+    userForm.reset();
+    rolePreset.value = "custom";
+    renderRightsForm(emptyRights());
+    populateUserFormManagerSelect();
+    alert(`User "${name}" created, but the manager could not be saved.\n${error?.message || error}\nRedeploy Apps Script if UserMaster writes were recently added.`);
+    console.error(error);
+    return;
+  }
   renderUsers();
   userForm.reset();
   rolePreset.value = "custom";
   renderRightsForm(emptyRights());
+  populateUserFormManagerSelect();
   alert(`User "${name}" created and synced.\nLogin: ${username}\nPassword: ${password}`);
 });
 
@@ -15791,6 +16098,12 @@ logoutButton?.addEventListener("click", () => Auth.logout());
 userForm?.addEventListener("reset", () => {
   rolePreset.value = "custom";
   renderRightsForm(emptyRights());
+  window.requestAnimationFrame(() => populateUserFormManagerSelect());
+});
+
+userForm?.elements?.name?.addEventListener("input", () => {
+  const selected = cleanText(userFormManager?.value);
+  populateUserFormManagerSelect(selected);
 });
 
 rolePreset?.addEventListener("change", () => applyRolePreset(rolePreset.value));
