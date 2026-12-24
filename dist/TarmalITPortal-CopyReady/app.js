@@ -379,6 +379,10 @@ const allMultiFilters = () => [...ticketMultiFilters, ...projectMultiFilters, ..
   .filter((filter) => filter.panel && filter.trigger);
 const userForm = document.querySelector("#userForm");
 const userFormManager = document.querySelector("#userFormManager");
+const userCreateModal = document.querySelector("#userCreateModal");
+const openUserCreateButton = document.querySelector("#openUserCreateButton");
+const closeUserCreateButton = document.querySelector("#closeUserCreateButton");
+const cancelUserCreateButton = document.querySelector("#cancelUserCreateButton");
 const rolePreset = document.querySelector("#rolePreset");
 const rightsCheckboxes = document.querySelector("#rightsCheckboxes");
 const userTableHead = document.querySelector("#userTableHead");
@@ -5370,23 +5374,33 @@ function orgHierarchyForest(hierarchy = readHierarchyRows()) {
   };
 }
 
-function renderOrgHierarchyNode(entry, forest, trail = new Set()) {
+function orgHierarchyInitials(name) {
+  const parts = cleanText(name).split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function renderOrgHierarchyNode(entry, forest, trail = new Set(), isRoot = false) {
   const key = cleanText(entry.user).toLowerCase();
   if (trail.has(key)) {
-    return `<li><div class="org-node"><strong>${escapeHtml(entry.user)}</strong><small>Cycle skipped</small></div></li>`;
+    return `<li role="treeitem"><div class="org-node"><strong>${escapeHtml(entry.user)}</strong><small>Cycle skipped</small></div></li>`;
   }
   const nextTrail = new Set(trail);
   nextTrail.add(key);
   const reports = forest.childrenOf(entry.user);
   const managerLabel = cleanText(entry.manager) ? `Reports to ${cleanText(entry.manager)}` : "Top of hierarchy";
+  const countLabel = reports.length === 1 ? "1 report" : `${reports.length} reports`;
   const childHtml = reports.length
-    ? `<ul>${reports.map((child) => renderOrgHierarchyNode(child, forest, nextTrail)).join("")}</ul>`
+    ? `<ul role="group">${reports.map((child) => renderOrgHierarchyNode(child, forest, nextTrail, false)).join("")}</ul>`
     : "";
   return `
-    <li>
-      <div class="org-node">
+    <li role="treeitem"${reports.length ? ' aria-expanded="true"' : ""}>
+      <div class="org-node${isRoot ? " org-node-root" : ""}">
+        <span class="org-node-avatar" aria-hidden="true">${escapeHtml(orgHierarchyInitials(entry.user))}</span>
         <strong>${escapeHtml(entry.user)}</strong>
         <small>${escapeHtml(managerLabel)}</small>
+        ${reports.length ? `<span class="org-node-count">${escapeHtml(countLabel)}</span>` : ""}
       </div>
       ${childHtml}
     </li>
@@ -5400,7 +5414,13 @@ function renderOrgHierarchy() {
     orgHierarchyTree.innerHTML = `<p class="org-tree-empty">No hierarchy rows yet. Add users and set a Manager.</p>`;
     return;
   }
-  orgHierarchyTree.innerHTML = `<ul class="org-tree">${forest.roots.map((entry) => renderOrgHierarchyNode(entry, forest)).join("")}</ul>`;
+  orgHierarchyTree.innerHTML = `
+    <div class="org-chart" role="tree" aria-label="Organisational hierarchy">
+      <div class="org-chart-forest">
+        ${forest.roots.map((entry) => `<ul class="org-chart-tree">${renderOrgHierarchyNode(entry, forest, new Set(), true)}</ul>`).join("")}
+      </div>
+    </div>
+  `;
 }
 
 function resolveHierarchyUser(user = Auth.currentUser()) {
@@ -15676,6 +15696,10 @@ document.addEventListener("keydown", (event) => {
     closeScreenshotPreview();
     return;
   }
+  if (event.key === "Escape" && userCreateModal && !userCreateModal.hidden) {
+    closeUserCreateModal();
+    return;
+  }
   if (event.key === "Escape" && ticketCreateModal && !ticketCreateModal.hidden) {
     closeTicketCreateModal();
     return;
@@ -16062,6 +16086,7 @@ userForm?.addEventListener("submit", async (event) => {
     rolePreset.value = "custom";
     renderRightsForm(emptyRights());
     populateUserFormManagerSelect();
+    closeUserCreateModal();
     alert(`User "${name}" created, but the manager could not be saved.\n${error?.message || error}\nRedeploy Apps Script if UserMaster writes were recently added.`);
     console.error(error);
     return;
@@ -16071,6 +16096,7 @@ userForm?.addEventListener("submit", async (event) => {
   rolePreset.value = "custom";
   renderRightsForm(emptyRights());
   populateUserFormManagerSelect();
+  closeUserCreateModal();
   alert(`User "${name}" created and synced.\nLogin: ${username}\nPassword: ${password}`);
 });
 
@@ -16094,6 +16120,42 @@ copyPasswordButton?.addEventListener("click", async () => {
 });
 
 logoutButton?.addEventListener("click", () => Auth.logout());
+
+function resetUserCreateForm() {
+  if (!userForm) return;
+  userForm.reset();
+  if (rolePreset) rolePreset.value = "custom";
+  renderRightsForm(emptyRights());
+  populateUserFormManagerSelect();
+}
+
+function openUserCreateModal() {
+  if (!userCreateModal) return;
+  resetUserCreateForm();
+  userCreateModal.hidden = false;
+  document.body.classList.add("modal-open");
+  userForm?.elements?.name?.focus();
+}
+
+function closeUserCreateModal() {
+  if (!userCreateModal || userCreateModal.hidden) return;
+  userCreateModal.hidden = true;
+  resetUserCreateForm();
+  if (
+    (!ticketCreateModal || ticketCreateModal.hidden)
+    && (!ticketEditModal || ticketEditModal.hidden)
+    && (!screenshotPreviewModal || screenshotPreviewModal.hidden)
+  ) {
+    document.body.classList.remove("modal-open");
+  }
+}
+
+openUserCreateButton?.addEventListener("click", openUserCreateModal);
+closeUserCreateButton?.addEventListener("click", closeUserCreateModal);
+cancelUserCreateButton?.addEventListener("click", closeUserCreateModal);
+userCreateModal?.addEventListener("click", (event) => {
+  if (event.target === userCreateModal) closeUserCreateModal();
+});
 
 userForm?.addEventListener("reset", () => {
   rolePreset.value = "custom";

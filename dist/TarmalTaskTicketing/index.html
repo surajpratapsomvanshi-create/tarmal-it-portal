@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=279">
+    <link rel="stylesheet" href="./styles.css?v=282">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=32"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=315" defer></script>
+    <script src="./app.js?v=317" defer></script>
     <script src="./assets.js?v=51" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
@@ -1552,69 +1552,6 @@
 
       <section class="tab-panel" data-panel="users" aria-label="Users">
         <div class="users-layout">
-          <form id="userForm" class="user-form">
-            <div class="section-title">
-              <div>
-                <p class="eyebrow">Access Control</p>
-                <h2>Add User</h2>
-              </div>
-              <button class="icon-button" type="reset" title="Clear form" aria-label="Clear form">
-                <span class="clear-icon" aria-hidden="true"></span>
-              </button>
-            </div>
-
-            <div class="field-row">
-              <label class="field">
-                <span>Name</span>
-                <input name="name" required placeholder="Full name">
-              </label>
-              <label class="field">
-                <span>Username</span>
-                <input name="username" placeholder="Optional login alias">
-              </label>
-            </div>
-
-            <div class="field-row">
-              <label class="field">
-                <span>Email</span>
-                <input name="email" type="email" placeholder="name@company.com">
-              </label>
-              <label class="field">
-                <span>Password</span>
-                <input name="password" id="userPassword" type="text" required minlength="6" placeholder="Min. 6 characters">
-              </label>
-            </div>
-
-            <label class="field">
-              <span>Manager</span>
-              <select name="manager" id="userFormManager">
-                <option value="">No manager (top of hierarchy)</option>
-              </select>
-            </label>
-
-            <div class="password-tools">
-              <button class="secondary-button" id="generatePasswordButton" type="button">Generate Password</button>
-              <button class="secondary-button" id="copyPasswordButton" type="button">Copy Password</button>
-            </div>
-
-            <label class="field">
-              <span>Role Preset</span>
-              <select name="rolePreset" id="rolePreset">
-                <option value="custom">Custom</option>
-                <option value="admin">Admin — full access</option>
-                <option value="agent">Agent — create and sync</option>
-                <option value="viewer">Viewer — dashboard only</option>
-              </select>
-            </label>
-
-            <fieldset class="rights-fieldset">
-              <legend>Rights</legend>
-              <div class="rights-grid" id="rightsCheckboxes"></div>
-            </fieldset>
-
-            <button class="primary-button" type="submit">Create User</button>
-          </form>
-
           <section class="user-board" aria-label="User rights table">
             <div class="board-toolbar-panel" id="usersToolbarPanel" data-toolbar-key="users">
               <div class="toolbar-restore-row panel-restore-bar">
@@ -1630,6 +1567,7 @@
                     <h2>User Rights</h2>
                   </div>
                   <div class="board-actions">
+                    <button class="primary-button" id="openUserCreateButton" type="button">+ Add User</button>
                     <button class="secondary-button" id="refreshUsersButton" type="button">Refresh Users</button>
                     <button class="secondary-button danger" id="deleteSelectedUsersButton" type="button" disabled>Delete Selected</button>
                     <button class="secondary-button toolbar-collapse-btn" type="button">Hide actions</button>
@@ -1654,7 +1592,7 @@
             <div>
               <p class="eyebrow">Organisation</p>
               <h2>Hierarchy</h2>
-              <p class="org-hierarchy-help">Managers sit at the top. People who report to them appear underneath. Set each person’s Manager in the Users table.</p>
+              <p class="org-hierarchy-help">Each card is a person. Managers sit above the people who report to them. Set each person’s Manager in the Users table.</p>
             </div>
           </div>
           <div id="orgHierarchyTree" class="org-hierarchy-tree" aria-live="polite"></div>
@@ -1662,6 +1600,75 @@
       </section>
       </div>
     </main>
+
+    <div class="modal-overlay" id="userCreateModal" hidden>
+      <div class="modal-card" role="dialog" aria-labelledby="userCreateTitle" aria-modal="true">
+        <div class="modal-header">
+          <div>
+            <p class="eyebrow">Access Control</p>
+            <h2 id="userCreateTitle">Add User</h2>
+          </div>
+          <button class="icon-button modal-close-btn" id="closeUserCreateButton" type="button" aria-label="Close add user form">
+            <span class="clear-icon" aria-hidden="true"></span>
+          </button>
+        </div>
+        <form id="userForm" class="user-form modal-form">
+          <div class="field-row">
+            <label class="field">
+              <span>Name</span>
+              <input name="name" required placeholder="Full name">
+            </label>
+            <label class="field">
+              <span>Username</span>
+              <input name="username" placeholder="Optional login alias">
+            </label>
+          </div>
+
+          <div class="field-row">
+            <label class="field">
+              <span>Email</span>
+              <input name="email" type="email" placeholder="name@company.com">
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input name="password" id="userPassword" type="text" required minlength="6" placeholder="Min. 6 characters">
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Manager</span>
+            <select name="manager" id="userFormManager">
+              <option value="">No manager (top of hierarchy)</option>
+            </select>
+          </label>
+
+          <div class="password-tools">
+            <button class="secondary-button" id="generatePasswordButton" type="button">Generate Password</button>
+            <button class="secondary-button" id="copyPasswordButton" type="button">Copy Password</button>
+          </div>
+
+          <label class="field">
+            <span>Role Preset</span>
+            <select name="rolePreset" id="rolePreset">
+              <option value="custom">Custom</option>
+              <option value="admin">Admin — full access</option>
+              <option value="agent">Agent — create and sync</option>
+              <option value="viewer">Viewer — dashboard only</option>
+            </select>
+          </label>
+
+          <fieldset class="rights-fieldset">
+            <legend>Rights</legend>
+            <div class="rights-grid" id="rightsCheckboxes"></div>
+          </fieldset>
+
+          <div class="modal-actions">
+            <button class="secondary-button" id="cancelUserCreateButton" type="button">Cancel</button>
+            <button class="primary-button" type="submit">Create User</button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <div class="modal-overlay" id="ticketCreateModal" hidden>
       <div class="modal-card modal-card-wide" role="dialog" aria-labelledby="ticketCreateTitle" aria-modal="true">

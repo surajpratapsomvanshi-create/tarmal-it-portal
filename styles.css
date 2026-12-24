@@ -2139,6 +2139,10 @@ body.sidebar-collapsed .sidebar-expand-bar {
   display: none !important;
 }
 
+#usersToolbarPanel.is-collapsed #openUserCreateButton {
+  display: inline-flex !important;
+}
+
 .board-toolbar-panel.is-collapsed .board-actions .toolbar-collapse-btn {
   display: none !important;
 }
@@ -8224,13 +8228,10 @@ body.view-focus .asset-board .table-wrap {
 
 /* Users */
 body.view-focus .users-layout {
+  display: flex;
+  flex-direction: column;
   align-items: stretch;
   gap: 16px;
-  min-height: 0;
-}
-
-body.view-focus .user-form {
-  overflow: auto;
   min-height: 0;
 }
 
@@ -8758,13 +8759,10 @@ body.view-focus .dashboard-layout {
 }
 
 .users-layout {
-  display: grid;
-  grid-template-columns: minmax(340px, 1fr) minmax(0, 2.4fr);
-  gap: 20px;
-  align-items: start;
+  display: block;
+  width: 100%;
 }
 
-.user-form,
 .user-board,
 .asset-register-panel,
 .asset-board {
@@ -8778,6 +8776,21 @@ body.view-focus .dashboard-layout {
   display: grid;
   gap: 14px;
   padding: 18px;
+}
+
+#userCreateModal .modal-card {
+  width: min(640px, 100%);
+}
+
+#userCreateModal .user-form {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#userCreateModal .rights-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .user-form .eyebrow {
@@ -8843,6 +8856,8 @@ body.view-focus .dashboard-layout {
 .org-hierarchy-board {
   margin-top: 20px;
   padding: 18px;
+  min-width: 0;
+  max-width: 100%;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -8862,44 +8877,180 @@ body.view-focus .dashboard-layout {
 
 .org-hierarchy-tree {
   overflow-x: auto;
+  overflow-y: visible;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 2px 10px;
 }
 
-.org-tree,
-.org-tree ul {
+.org-chart {
+  min-width: min-content;
+}
+
+.org-chart-forest {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 40px;
+  min-width: min-content;
+  padding: 8px 16px 12px;
+}
+
+.org-chart-tree,
+.org-chart-tree ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.org-tree ul {
-  margin: 8px 0 0 18px;
-  padding-left: 14px;
-  border-left: 2px solid #dbe4f0;
+.org-chart-tree,
+.org-chart-tree ul {
+  display: flex;
+  justify-content: center;
 }
 
-.org-tree li {
-  margin: 8px 0;
+.org-chart-tree {
+  position: relative;
+}
+
+.org-chart-tree ul {
+  position: relative;
+  padding-top: 28px;
+}
+
+.org-chart-tree li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 28px 12px 0;
+  text-align: center;
+}
+
+.org-chart-tree li::before,
+.org-chart-tree li::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 50%;
+  width: 50%;
+  height: 28px;
+  border-top: 2px solid #9eb6c8;
+}
+
+.org-chart-tree li::after {
+  right: auto;
+  left: 50%;
+  border-left: 2px solid #9eb6c8;
+}
+
+.org-chart-tree li::before {
+  border-right: 2px solid #9eb6c8;
+}
+
+.org-chart-tree > li,
+.org-chart-tree li:only-child {
+  padding-top: 0;
+}
+
+.org-chart-tree > li::before,
+.org-chart-tree > li::after,
+.org-chart-tree li:only-child::before,
+.org-chart-tree li:only-child::after {
+  display: none;
+}
+
+.org-chart-tree li:first-child::before,
+.org-chart-tree li:last-child::after {
+  border: 0 none;
+}
+
+.org-chart-tree li:last-child::before {
+  border-right: 2px solid #9eb6c8;
+  border-radius: 0 8px 0 0;
+}
+
+.org-chart-tree li:first-child::after {
+  border-radius: 8px 0 0 0;
+}
+
+.org-chart-tree ul::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 0;
+  height: 28px;
+  border-left: 2px solid #9eb6c8;
+  transform: translateX(-1px);
+}
+
+.org-chart-tree li:only-child > ul::before {
+  height: 28px;
 }
 
 .org-node {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 10px;
-  padding: 8px 12px;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 132px;
+  max-width: 176px;
+  padding: 14px 12px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 12px;
   background: #fff;
-  max-width: 100%;
+  box-shadow: var(--shadow-soft);
+}
+
+.org-node-root {
+  border-color: #b9d8ee;
+  background: linear-gradient(180deg, #f3f9fd 0%, #ffffff 52%);
+  box-shadow: var(--shadow);
+}
+
+.org-node-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 2px;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.org-node-root .org-node-avatar {
+  background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 100%);
 }
 
 .org-node strong {
   font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+  word-break: break-word;
 }
 
 .org-node small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.org-node-count {
+  margin-top: 2px;
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .org-tree-empty {
@@ -8914,13 +9065,25 @@ body.view-focus .dashboard-layout {
 }
 
 @media (max-width: 720px) {
-  .org-tree ul {
-    margin-left: 10px;
-    padding-left: 10px;
+  .org-chart-forest {
+    justify-content: flex-start;
+    gap: 24px;
+    padding: 4px 8px 8px;
+  }
+
+  .org-chart-tree li {
+    padding-left: 8px;
+    padding-right: 8px;
   }
 
   .org-node {
-    width: 100%;
+    min-width: 118px;
+    max-width: 150px;
+    padding: 12px 10px 10px;
+  }
+
+  #userCreateModal .rights-grid {
+    grid-template-columns: 1fr;
   }
 
   .user-manager-select {
@@ -10208,7 +10371,6 @@ body.view-focus .dashboard-layout {
 }
 
 @media (min-width: 1600px) {
-  .users-layout,
   .assets-layout {
     grid-template-columns: minmax(380px, 1fr) minmax(0, 3fr);
   }
@@ -10271,7 +10433,6 @@ body.view-focus .dashboard-layout {
     grid-template-columns: 1fr;
   }
 
-  .users-layout,
   .assets-page,
   .assets-layout {
     grid-template-columns: 1fr;
