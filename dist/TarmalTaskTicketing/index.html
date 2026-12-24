@@ -9,11 +9,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=282">
+    <link rel="stylesheet" href="./styles.css?v=286">
     <!-- auth stays blocking so requireLogin runs before app chrome paints -->
     <script src="./auth.js?v=32"></script>
     <!-- Defer main bundles so HTML can parse while ~210KB+ app.js downloads -->
-    <script src="./app.js?v=317" defer></script>
+    <script src="./app.js?v=318" defer></script>
     <script src="./assets.js?v=51" defer></script>
     <script src="./documents.js?v=14" defer></script>
     <script src="./procurement.js?v=8" defer></script>
@@ -1592,7 +1592,7 @@
             <div>
               <p class="eyebrow">Organisation</p>
               <h2>Hierarchy</h2>
-              <p class="org-hierarchy-help">Each card is a person. Managers sit above the people who report to them. Set each person’s Manager in the Users table.</p>
+              <p class="org-hierarchy-help">Each card is a person. Managers connect to their reports. Set each person’s Manager in the Users table.</p>
             </div>
           </div>
           <div id="orgHierarchyTree" class="org-hierarchy-tree" aria-live="polite"></div>

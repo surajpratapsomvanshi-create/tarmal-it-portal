@@ -5381,29 +5381,81 @@ function orgHierarchyInitials(name) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function orgHierarchyCardHtml(entry, forest, isRoot = false, cycleSkipped = false) {
+  const reports = cycleSkipped ? [] : forest.childrenOf(entry.user);
+  const managerLabel = cycleSkipped
+    ? "Cycle skipped"
+    : (cleanText(entry.manager) ? `Reports to ${cleanText(entry.manager)}` : "Top of hierarchy");
+  const countLabel = reports.length === 1 ? "1 report" : `${reports.length} reports`;
+  return `
+    <div class="org-node${isRoot ? " org-node-root" : ""}">
+      <span class="org-node-avatar" aria-hidden="true">${escapeHtml(orgHierarchyInitials(entry.user))}</span>
+      <div class="org-node-copy">
+        <strong>${escapeHtml(entry.user)}</strong>
+        <small>${escapeHtml(managerLabel)}</small>
+        ${reports.length ? `<span class="org-node-count">${escapeHtml(countLabel)}</span>` : ""}
+      </div>
+    </div>
+  `;
+}
+
+function orgHierarchyForestIsLinear(forest) {
+  const visit = (entry, trail) => {
+    const key = cleanText(entry.user).toLowerCase();
+    if (!key || trail.has(key)) return true;
+    const nextTrail = new Set(trail);
+    nextTrail.add(key);
+    const reports = forest.childrenOf(entry.user);
+    if (reports.length > 1) return false;
+    return reports.every((child) => visit(child, nextTrail));
+  };
+  return forest.roots.every((root) => visit(root, new Set()));
+}
+
+function orgHierarchyLinearChain(root, forest) {
+  const chain = [];
+  let current = root;
+  const trail = new Set();
+  while (current) {
+    const key = cleanText(current.user).toLowerCase();
+    if (!key || trail.has(key)) break;
+    trail.add(key);
+    chain.push(current);
+    current = forest.childrenOf(current.user)[0] || null;
+  }
+  return chain;
+}
+
 function renderOrgHierarchyNode(entry, forest, trail = new Set(), isRoot = false) {
   const key = cleanText(entry.user).toLowerCase();
   if (trail.has(key)) {
-    return `<li role="treeitem"><div class="org-node"><strong>${escapeHtml(entry.user)}</strong><small>Cycle skipped</small></div></li>`;
+    return `<li role="treeitem">${orgHierarchyCardHtml(entry, forest, false, true)}</li>`;
   }
   const nextTrail = new Set(trail);
   nextTrail.add(key);
   const reports = forest.childrenOf(entry.user);
-  const managerLabel = cleanText(entry.manager) ? `Reports to ${cleanText(entry.manager)}` : "Top of hierarchy";
-  const countLabel = reports.length === 1 ? "1 report" : `${reports.length} reports`;
   const childHtml = reports.length
     ? `<ul role="group">${reports.map((child) => renderOrgHierarchyNode(child, forest, nextTrail, false)).join("")}</ul>`
     : "";
   return `
     <li role="treeitem"${reports.length ? ' aria-expanded="true"' : ""}>
-      <div class="org-node${isRoot ? " org-node-root" : ""}">
-        <span class="org-node-avatar" aria-hidden="true">${escapeHtml(orgHierarchyInitials(entry.user))}</span>
-        <strong>${escapeHtml(entry.user)}</strong>
-        <small>${escapeHtml(managerLabel)}</small>
-        ${reports.length ? `<span class="org-node-count">${escapeHtml(countLabel)}</span>` : ""}
-      </div>
+      ${orgHierarchyCardHtml(entry, forest, isRoot)}
       ${childHtml}
     </li>
+  `;
+}
+
+function renderOrgLinearChain(root, forest) {
+  const chain = orgHierarchyLinearChain(root, forest);
+  return `
+    <ol class="org-linear-chain">
+      ${chain.map((entry, index) => `
+        <li role="treeitem">
+          ${orgHierarchyCardHtml(entry, forest, index === 0)}
+          ${index < chain.length - 1 ? `<span class="org-linear-link" aria-hidden="true"></span>` : ""}
+        </li>
+      `).join("")}
+    </ol>
   `;
 }
 
@@ -5414,10 +5466,13 @@ function renderOrgHierarchy() {
     orgHierarchyTree.innerHTML = `<p class="org-tree-empty">No hierarchy rows yet. Add users and set a Manager.</p>`;
     return;
   }
+  const linear = orgHierarchyForestIsLinear(forest);
   orgHierarchyTree.innerHTML = `
-    <div class="org-chart" role="tree" aria-label="Organisational hierarchy">
+    <div class="org-chart${linear ? " org-chart-linear" : ""}" role="tree" aria-label="Organisational hierarchy">
       <div class="org-chart-forest">
-        ${forest.roots.map((entry) => `<ul class="org-chart-tree">${renderOrgHierarchyNode(entry, forest, new Set(), true)}</ul>`).join("")}
+        ${linear
+          ? forest.roots.map((entry) => renderOrgLinearChain(entry, forest)).join("")
+          : forest.roots.map((entry) => `<ul class="org-chart-tree">${renderOrgHierarchyNode(entry, forest, new Set(), true)}</ul>`).join("")}
       </div>
     </div>
   `;
